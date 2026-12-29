@@ -1,0 +1,106 @@
+package io.commitship.core.git
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TreeDiffEngineTest {
+
+    private fun staged(path: String, text: String, executable: Boolean = false): StagedFile {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        return StagedFile(
+            path = path,
+            content = bytes,
+            blobSha = GitBlobHasher.sha1(bytes),
+            executable = executable,
+        )
+    }
+
+    private fun remote(path: String, text: String, mode: String = FileDiffItem.MODE_FILE): RemoteTreeEntry {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        return RemoteTreeEntry(
+            path = path,
+            mode = mode,
+            type = "blob",
+            sha = GitBlobHasher.sha1(bytes),
+            size = bytes.size.toLong(),
+        )
+    }
+
+    @Test
+    fun `update only mode adds and modifies without deleting remote files`() {
+        val local = mapOf(
+            "README.md" to staged("README.md", "updated"),
+            "app/New.kt" to staged("app/New.kt", "class New"),
+            "unchanged.txt" to staged("unchanged.txt", "same"),
+        )
+        val remoteEntries = listOf(
+            remote("README.md", "old"),
+            remote("unchanged.txt", "same"),
+            remote("app/Stale.kt", "class Stale"),
+        )
+
+        val diff = TreeDiffEngine.computeDiff(
+            localFiles = local,
+            remoteEntries = remoteEntries,
+            options = DiffOptions(syncMode = SyncMode.UPDATE_ONLY),
+        )
+
+        assertEquals(1, diff.summary.added)
+        assertEquals(1, diff.summary.modified)
+        assertEquals(0, diff.summary.deleted)
+        assertEquals(1, diff.summary.unchanged)
+    }
+
+    @Test
+    fun `sync and prune deletes stale files only in managed folders and respects protected paths`() {
+        val local = mapOf(
+            "app/src/Keep.kt" to staged("app/src/Keep.kt", "keep"),
+        )
+        val remoteEntries = listOf(
+            remote("app/src/Keep.kt", "keep"),
+            remote("app/src/Removed.kt", "old"),
+            remote("docs/Guide.md", "outside managed"),
+            remote(".github/workflows/ci.yml", "workflow"),
+            remote("fastlane/metadata/en-US/images/phoneScreenshots/1.png", "png"),
+        )
+
+        val diff = TreeDiffEngine.computeDiff(
+            localFiles = local,
+            remoteEntries = remoteEntries,
+            options = DiffOptions(
+                syncMode = SyncMode.SYNC_AND_PRUNE,
+                managedFolders = listOf("app/src", ".github", "fastlane/metadata"),
+                protectedPaths = listOf(".github/", "fastlane/metadata/"),
+            ),
+        )
+
+        val deletedPaths = diff.items.filter { it.changeType == ChangeType.DELETED }.map { it.path }
+        assertEquals(listOf("app/src/Removed.kt"), deletedPaths)
+    }
+
+    @Test
+    fun `detects chmod only change for gradlew and preserves remote 100755 mode`() {
+        val local = mapOf(
+            "gradlew" to staged("gradlew", "#!/bin/sh\n"),
+            "bin/custom-tool" to staged("bin/custom-tool", "script", executable = false),
+        )
+        val remoteEntries = listOf(
+            // gradlew accidentally committed as 100644 on remote -> must upgrade to 100755
+            remote("gradlew", "#!/bin/sh\n", mode = FileDiffItem.MODE_FILE),
+            // custom-tool already 100755 on remote -> must preserve 100755
+            remote("bin/custom-tool", "script", mode = FileDiffItem.MODE_EXECUTABLE),
+        )
+
+        val diff = TreeDiffEngine.computeDiff(localFiles = local, remoteEntries = remoteEntries)
+
+        val gradlewItem = diff.items.first { it.path == "gradlew" }
+        assertEquals(ChangeType.MODE_CHANGED, gradlewItem.changeType)
+        assertEquals(FileDiffItem.MODE_EXECUTABLE, gradlewItem.targetMode)
+        assertTrue(gradlewItem.isExecutable)
+
+        val customToolItem = diff.items.first { it.path == "bin/custom-tool" }
+        assertEquals(ChangeType.UNCHANGED, customToolItem.changeType)
+        assertEquals(FileDiffItem.MODE_EXECUTABLE, customToolItem.targetMode)
+    }
+}

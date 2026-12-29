@@ -1,0 +1,334 @@
+package io.commitship.core.github
+
+import io.commitship.core.git.RemoteTreeEntry
+import java.io.IOException
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import okhttp3.ConnectionSpec
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okio.ByteString.Companion.decodeBase64
+import okio.ByteString.Companion.toByteString
+
+class GitHubApiException(
+    val statusCode: Int,
+    override val message: String,
+) : IOException("GitHub API error ($statusCode): $message")
+
+interface GitHubDataGateway {
+    suspend fun getBranchHeadSha(owner: String, repo: String, branch: String): String
+    suspend fun getCommitTreeSha(owner: String, repo: String, commitSha: String): String
+    suspend fun getRecursiveTree(owner: String, repo: String, treeSha: String): List<RemoteTreeEntry>
+    suspend fun getBlobContent(owner: String, repo: String, blobSha: String): ByteArray
+    suspend fun createBlob(owner: String, repo: String, content: ByteArray): String
+    suspend fun createTree(
+        owner: String,
+        repo: String,
+        baseTreeSha: String,
+        entries: List<CreateTreeEntryDto>,
+    ): String
+    suspend fun createCommit(
+        owner: String,
+        repo: String,
+        message: String,
+        treeSha: String,
+        parentSha: String,
+    ): CreateCommitResponse
+    suspend fun updateBranchRef(
+        owner: String,
+        repo: String,
+        branch: String,
+        commitSha: String,
+        force: Boolean = false,
+    )
+    suspend fun createBranchRef(
+        owner: String,
+        repo: String,
+        newBranch: String,
+        commitSha: String,
+    )
+    suspend fun createPullRequest(
+        owner: String,
+        repo: String,
+        title: String,
+        body: String,
+        head: String,
+        base: String,
+    ): PullRequestResponse
+}
+
+/**
+ * Strict TLS-only GitHub API client restricted exclusively to `https://api.github.com`.
+ * Zero analytics, zero third-party hosts, zero plaintext token logging.
+ */
+class GitHubApiClient(
+    private val tokenProvider: () -> String?,
+    httpClient: OkHttpClient = defaultClient(),
+) : GitHubDataGateway {
+
+    private val client: OkHttpClient = httpClient.newBuilder()
+        .addInterceptor { chain ->
+            val req = chain.request()
+            if (req.url.scheme != "https" || req.url.host != ALLOWED_HOST) {
+                throw SecurityException(
+                    "Blocked network request outside $ALLOWED_HOST over HTTPS: ${req.url.scheme}://${req.url.host}"
+                )
+            }
+            val token = tokenProvider()?.trim().orEmpty()
+            val builder = req.newBuilder()
+                .header("Accept", "application/vnd.github+json")
+                .header("X-GitHub-Api-Version", API_VERSION)
+                .header("User-Agent", USER_AGENT)
+            if (token.isNotEmpty()) {
+                builder.header("Authorization", "Bearer $token")
+            }
+            chain.proceed(builder.build())
+        }
+        .build()
+
+    @OptIn(ExperimentalSerializationApi::class)
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        explicitNulls = true
+    }
+
+    suspend fun getAuthenticatedUser(): GitHubUser =
+        getJson("$BASE_URL/user")
+
+    suspend fun listRepos(page: Int = 1, perPage: Int = 50): List<GitHubRepo> =
+        getJson("$BASE_URL/user/repos?sort=updated&direction=desc&affiliation=owner,collaborator,organization_member&per_page=$perPage&page=$page")
+
+    suspend fun listBranches(owner: String, repo: String, perPage: Int = 100): List<GitHubBranch> =
+        getJson("$BASE_URL/repos/${enc(owner)}/${enc(repo)}/branches?per_page=$perPage")
+
+    override suspend fun getBranchHeadSha(owner: String, repo: String, branch: String): String {
+        val ref = getJson<GitRefResponse>(
+            "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/ref/heads/${encPath(branch)}"
+        )
+        return ref.gitObject.sha
+    }
+
+    override suspend fun getCommitTreeSha(owner: String, repo: String, commitSha: String): String {
+        val commit = getJson<GitCommitDetailResponse>(
+            "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/commits/${enc(commitSha)}"
+        )
+        return commit.tree.sha
+    }
+
+    override suspend fun getRecursiveTree(
+        owner: String,
+        repo: String,
+        treeSha: String,
+    ): List<RemoteTreeEntry> {
+        val response = getJson<GitTreeResponse>(
+            "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/trees/${enc(treeSha)}?recursive=1"
+        )
+        return response.tree.map {
+            RemoteTreeEntry(
+                path = it.path,
+                mode = it.mode,
+                type = it.type,
+                sha = it.sha,
+                size = it.size,
+            )
+        }
+    }
+
+    override suspend fun getBlobContent(owner: String, repo: String, blobSha: String): ByteArray {
+        val blob = getJson<GitBlobResponse>(
+            "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/blobs/${enc(blobSha)}"
+        )
+        val cleaned = blob.content.replace("\n", "").replace("\r", "")
+        return cleaned.decodeBase64()?.toByteArray() ?: ByteArray(0)
+    }
+
+    override suspend fun createBlob(owner: String, repo: String, content: ByteArray): String {
+        val encoded = content.toByteString().base64()
+        val res = postJson<CreateBlobRequest, CreateBlobResponse>(
+            url = "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/blobs",
+            payload = CreateBlobRequest(content = encoded, encoding = "base64"),
+        )
+        return res.sha
+    }
+
+    override suspend fun createTree(
+        owner: String,
+        repo: String,
+        baseTreeSha: String,
+        entries: List<CreateTreeEntryDto>,
+    ): String {
+        val res = postJson<CreateTreeRequest, CreateTreeResponse>(
+            url = "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/trees",
+            payload = CreateTreeRequest(baseTree = baseTreeSha, tree = entries),
+        )
+        return res.sha
+    }
+
+    override suspend fun createCommit(
+        owner: String,
+        repo: String,
+        message: String,
+        treeSha: String,
+        parentSha: String,
+    ): CreateCommitResponse = postJson(
+        url = "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/commits",
+        payload = CreateCommitRequest(
+            message = message,
+            tree = treeSha,
+            parents = listOf(parentSha),
+        ),
+    )
+
+    override suspend fun updateBranchRef(
+        owner: String,
+        repo: String,
+        branch: String,
+        commitSha: String,
+        force: Boolean,
+    ) {
+        patchJson<UpdateRefRequest, GitRefResponse>(
+            url = "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/refs/heads/${encPath(branch)}",
+            payload = UpdateRefRequest(sha = commitSha, force = force),
+        )
+    }
+
+    override suspend fun createBranchRef(
+        owner: String,
+        repo: String,
+        newBranch: String,
+        commitSha: String,
+    ) {
+        postJson<CreateRefRequest, GitRefResponse>(
+            url = "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/refs",
+            payload = CreateRefRequest(ref = "refs/heads/$newBranch", sha = commitSha),
+        )
+    }
+
+    override suspend fun createPullRequest(
+        owner: String,
+        repo: String,
+        title: String,
+        body: String,
+        head: String,
+        base: String,
+    ): PullRequestResponse = postJson(
+        url = "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/pulls",
+        payload = CreatePullRequestRequest(title = title, body = body, head = head, base = base),
+    )
+
+    suspend fun listCommits(
+        owner: String,
+        repo: String,
+        branch: String,
+        perPage: Int = 20,
+    ): List<CommitListItem> = getJson(
+        "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/commits?sha=${enc(branch)}&per_page=$perPage"
+    )
+
+    suspend fun listTags(owner: String, repo: String, perPage: Int = 30): List<RepoTagItem> =
+        getJson("$BASE_URL/repos/${enc(owner)}/${enc(repo)}/tags?per_page=$perPage")
+
+    suspend fun createAnnotatedTagAndRef(
+        owner: String,
+        repo: String,
+        tagName: String,
+        message: String,
+        targetCommitSha: String,
+    ): String {
+        val tagObj = postJson<CreateTagObjectRequest, CreateTagObjectResponse>(
+            url = "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/tags",
+            payload = CreateTagObjectRequest(
+                tag = tagName,
+                message = message.ifBlank { tagName },
+                objectSha = targetCommitSha,
+            ),
+        )
+        postJson<CreateRefRequest, GitRefResponse>(
+            url = "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/refs",
+            payload = CreateRefRequest(ref = "refs/tags/$tagName", sha = tagObj.sha),
+        )
+        return tagObj.sha
+    }
+
+    suspend fun listReleases(owner: String, repo: String, perPage: Int = 20): List<GitHubRelease> =
+        getJson("$BASE_URL/repos/${enc(owner)}/${enc(repo)}/releases?per_page=$perPage")
+
+    suspend fun createRelease(
+        owner: String,
+        repo: String,
+        request: CreateReleaseRequest,
+    ): GitHubRelease = postJson(
+        url = "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/releases",
+        payload = request,
+    )
+
+    suspend fun listWorkflowRuns(
+        owner: String,
+        repo: String,
+        perPage: Int = 15,
+    ): List<WorkflowRun> = getJson<WorkflowRunsResponse>(
+        "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/actions/runs?per_page=$perPage"
+    ).workflowRuns
+
+    private suspend inline fun <reified T> getJson(url: String): T = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url(url).get().build()
+        executeAndDecode(req)
+    }
+
+    private suspend inline fun <reified Req, reified Res> postJson(url: String, payload: Req): Res =
+        withContext(Dispatchers.IO) {
+            val body = json.encodeToString(payload).toRequestBody(JSON_MEDIA_TYPE)
+            val req = Request.Builder().url(url).post(body).build()
+            executeAndDecode(req)
+        }
+
+    private suspend inline fun <reified Req, reified Res> patchJson(url: String, payload: Req): Res =
+        withContext(Dispatchers.IO) {
+            val body = json.encodeToString(payload).toRequestBody(JSON_MEDIA_TYPE)
+            val req = Request.Builder().url(url).patch(body).build()
+            executeAndDecode(req)
+        }
+
+    private inline fun <reified T> executeAndDecode(request: Request): T {
+        client.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val parsedError = runCatching {
+                    json.decodeFromString<GitHubErrorBody>(raw).message
+                }.getOrNull()
+                val msg = parsedError ?: response.message.ifBlank { "HTTP ${response.code}" }
+                throw GitHubApiException(response.code, msg)
+            }
+            return json.decodeFromString(raw)
+        }
+    }
+
+    private fun enc(segment: String): String =
+        URLEncoder.encode(segment, "UTF-8").replace("+", "%20")
+
+    private fun encPath(path: String): String =
+        path.split('/').joinToString("/") { enc(it) }
+
+    companion object {
+        const val ALLOWED_HOST = "api.github.com"
+        const val BASE_URL = "https://$ALLOWED_HOST"
+        private const val API_VERSION = "2022-11-28"
+        private const val USER_AGENT = "CommitShip-Android/1.0.0"
+        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS))
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .build()
+    }
+}

@@ -1,0 +1,93 @@
+package io.commitship.core.git
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ZipArchiveImporterTest {
+
+    private fun buildZip(entries: Map<String, ByteArray>): ByteArray {
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zos ->
+            for ((name, data) in entries) {
+                zos.putNextEntry(ZipEntry(name))
+                if (!name.endsWith("/")) {
+                    zos.write(data)
+                }
+                zos.closeEntry()
+            }
+        }
+        return baos.toByteArray()
+    }
+
+    @Test(expected = ZipSecurityException::class)
+    fun `rejects parent directory traversal entry`() {
+        val zip = buildZip(mapOf("../evil.txt" to "pwn".toByteArray()))
+        ZipArchiveImporter.importZip(ByteArrayInputStream(zip))
+    }
+
+    @Test(expected = ZipSecurityException::class)
+    fun `rejects nested path traversal entry`() {
+        val zip = buildZip(mapOf("app/../../etc/passwd" to "root".toByteArray()))
+        ZipArchiveImporter.importZip(ByteArrayInputStream(zip))
+    }
+
+    @Test(expected = ZipSecurityException::class)
+    fun `rejects absolute unix path`() {
+        val zip = buildZip(mapOf("/etc/hosts" to "127.0.0.1".toByteArray()))
+        ZipArchiveImporter.importZip(ByteArrayInputStream(zip))
+    }
+
+    @Test(expected = ZipSecurityException::class)
+    fun `rejects windows backslash traversal`() {
+        val zip = buildZip(mapOf("foo\\..\\..\\evil.sh" to "echo hi".toByteArray()))
+        ZipArchiveImporter.importZip(ByteArrayInputStream(zip))
+    }
+
+    @Test(expected = ZipSecurityException::class)
+    fun `rejects windows drive letter path`() {
+        val zip = buildZip(mapOf("C:\\Windows\\win.ini" to "x".toByteArray()))
+        ZipArchiveImporter.importZip(ByteArrayInputStream(zip))
+    }
+
+    @Test
+    fun `unwraps single top folder and strips macOS metadata`() {
+        val zip = buildZip(
+            mapOf(
+                "MyApp-main/" to ByteArray(0),
+                "MyApp-main/README.md" to "# Hello\n".toByteArray(),
+                "MyApp-main/gradlew" to "#!/bin/sh\n".toByteArray(),
+                "MyApp-main/scripts/deploy.sh" to "#!/bin/bash\n".toByteArray(),
+                "MyApp-main/.DS_Store" to byteArrayOf(0, 1, 2),
+                "__MACOSX/MyApp-main/._README.md" to byteArrayOf(0, 1),
+            )
+        )
+
+        val result = ZipArchiveImporter.importZip(ByteArrayInputStream(zip))
+        assertEquals("MyApp-main", result.unwrappedRootFolder)
+        assertEquals(2, result.ignoredCount)
+        assertEquals(setOf("README.md", "gradlew", "scripts/deploy.sh"), result.files.keys)
+        assertFalse(result.files.getValue("README.md").executable)
+        assertTrue(result.files.getValue("gradlew").executable)
+        assertTrue(result.files.getValue("scripts/deploy.sh").executable)
+    }
+
+    @Test
+    fun `does not unwrap when archive has root files`() {
+        val zip = buildZip(
+            mapOf(
+                "README.md" to "hi".toByteArray(),
+                "app/Main.kt" to "fun main() {}".toByteArray(),
+            )
+        )
+        val result = ZipArchiveImporter.importZip(ByteArrayInputStream(zip))
+        assertNull(result.unwrappedRootFolder)
+        assertEquals(setOf("README.md", "app/Main.kt"), result.files.keys)
+    }
+}

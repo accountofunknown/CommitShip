@@ -73,7 +73,7 @@ data class TreeDiffResult(
 
 /**
  * Compares local staged files against a remote GitHub Git tree using Git blob SHA-1 hashes.
- * Preserves remote 100755 executable bits, enforces gradlew/*.sh executable rules, and guards
+ * Preserves remote 100755 executable bits, enforces gradlew and shell-script executable rules, and guards
  * protected paths during Sync + Prune.
  */
 object TreeDiffEngine {

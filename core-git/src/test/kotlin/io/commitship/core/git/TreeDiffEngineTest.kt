@@ -103,4 +103,22 @@ class TreeDiffEngineTest {
         assertEquals(ChangeType.UNCHANGED, customToolItem.changeType)
         assertEquals(FileDiffItem.MODE_EXECUTABLE, customToolItem.targetMode)
     }
+
+    @Test
+    fun `explicit deletions work even in UPDATE_ONLY mode without pruning other files`() {
+        val remote = listOf(
+            RemoteTreeEntry("README.md", "100644", "blob", GitBlobHasher.sha1("hi".toByteArray()), 2),
+            RemoteTreeEntry("obsolete.txt", "100644", "blob", GitBlobHasher.sha1("old".toByteArray()), 3),
+        )
+        val result = TreeDiffEngine.computeDiff(
+            localFiles = emptyMap(),
+            remoteEntries = remote,
+            options = DiffOptions(syncMode = SyncMode.UPDATE_ONLY),
+            explicitDeletions = setOf("obsolete.txt"),
+        )
+        assertEquals(1, result.summary.deleted)
+        assertEquals(0, result.summary.added)
+        assertEquals("obsolete.txt", result.items.single().path)
+        assertEquals(ChangeType.DELETED, result.items.single().changeType)
+    }
 }

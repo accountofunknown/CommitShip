@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.commitship.app.data.RepoDefaults
@@ -48,6 +50,7 @@ import kotlinx.coroutines.withContext
 
 enum class AppTab {
     REPOS,
+    EDITOR,
     STAGE_DIFF,
     RELEASES_CI,
 }
@@ -56,6 +59,14 @@ data class PendingSingleFile(
     val uri: Uri,
     val displayName: String,
     val targetRepoPath: String,
+)
+
+data class EditorSessionState(
+    val path: String,
+    val originalContent: String = "",
+    val loading: Boolean = false,
+    val isBinary: Boolean = false,
+    val error: String? = null,
 )
 
 data class DiffViewerState(
@@ -101,7 +112,12 @@ data class CommitShipUiState(
     val unwrappedFolderNote: String? = null,
     val skippedSensitivePaths: List<String> = emptyList(),
     val stagedFiles: Map<String, StagedFile> = emptyMap(),
+    val explicitDeletions: Set<String> = emptySet(),
     val excludedPaths: Set<String> = emptySet(),
+    val editorSession: EditorSessionState? = null,
+    val openEditorTabs: List<String> = emptyList(),
+    val recentFiles: List<String> = emptyList(),
+    val zenMode: Boolean = false,
     val diffResult: TreeDiffResult? = null,
     val pendingSingleFiles: List<PendingSingleFile> = emptyList(),
     val diffViewer: DiffViewerState? = null,
@@ -286,7 +302,11 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 repoDefaults = defaults,
                 activeTab = AppTab.STAGE_DIFF,
                 stagedFiles = emptyMap(),
+                explicitDeletions = emptySet(),
                 excludedPaths = emptySet(),
+                editorSession = null,
+                openEditorTabs = emptyList(),
+                zenMode = false,
                 skippedSensitivePaths = emptyList(),
                 diffResult = null,
                 diffViewer = null,
@@ -313,6 +333,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 baseTreeSha = null,
                 remoteTree = emptyList(),
                 remoteTreeTruncated = false,
+                editorSession = null,
                 repoDefaults = updatedDefaults,
             )
         }
@@ -363,6 +384,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update {
             it.copy(
                 stagedFiles = emptyMap(),
+                explicitDeletions = emptySet(),
                 excludedPaths = emptySet(),
                 skippedSensitivePaths = emptyList(),
                 diffResult = null,
@@ -610,6 +632,183 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun openFileInEditor(path: String) {
+        val state = _uiState.value
+        val repo = state.selectedRepo ?: return
+        _uiState.update { s ->
+            s.copy(
+                openEditorTabs = if (path in s.openEditorTabs) s.openEditorTabs else s.openEditorTabs + path,
+                recentFiles = (listOf(path) + s.recentFiles.filterNot { it == path }).take(10),
+            )
+        }
+        val staged = state.stagedFiles[path]
+        if (staged != null) {
+            val isBin = UnifiedDiffGenerator.isBinary(staged.content)
+            _uiState.update {
+                it.copy(
+                    editorSession = EditorSessionState(
+                        path = path,
+                        originalContent = if (isBin) "" else staged.content.decodeToString(),
+                        loading = false,
+                        isBinary = isBin,
+                    )
+                )
+            }
+            return
+        }
+
+        val remote = state.remoteTree.firstOrNull { it.path == path && it.type == "blob" }
+        if (remote == null) {
+            _uiState.update {
+                it.copy(editorSession = EditorSessionState(path = path, originalContent = "", loading = false))
+            }
+            return
+        }
+
+        _uiState.update { it.copy(editorSession = EditorSessionState(path = path, loading = true)) }
+        viewModelScope.launch {
+            try {
+                val bytes = blobCache[remote.sha] ?: api.getBlobContent(repo.owner.login, repo.name, remote.sha)
+                    .also { blobCache[remote.sha] = it }
+                if (_uiState.value.selectedRepo?.fullName != repo.fullName) return@launch
+                val isBin = UnifiedDiffGenerator.isBinary(bytes)
+                _uiState.update {
+                    it.copy(
+                        editorSession = EditorSessionState(
+                            path = path,
+                            originalContent = if (isBin) "" else bytes.decodeToString(),
+                            loading = false,
+                            isBinary = isBin,
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                _uiState.update {
+                    it.copy(
+                        editorSession = EditorSessionState(
+                            path = path,
+                            loading = false,
+                            error = e.message ?: "Failed to load file",
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun createNewFileInEditor(rawPath: String, initialContent: String = "") {
+        try {
+            val normalized = ZipArchiveImporter.validateAndNormalizePath(rawPath, isDirectory = false)
+            if (normalized.isEmpty()) {
+                _uiState.update { it.copy(snackbarMessage = "File path cannot be blank") }
+                return
+            }
+            _uiState.update { s ->
+                s.copy(
+                    explicitDeletions = s.explicitDeletions - normalized,
+                    openEditorTabs = if (normalized in s.openEditorTabs) s.openEditorTabs else s.openEditorTabs + normalized,
+                    recentFiles = (listOf(normalized) + s.recentFiles.filterNot { it == normalized }).take(10),
+                    editorSession = EditorSessionState(path = normalized, originalContent = initialContent, loading = false),
+                )
+            }
+        } catch (e: Exception) {
+            _uiState.update { it.copy(snackbarMessage = e.message ?: "Invalid file path") }
+        }
+    }
+
+    fun closeEditorTab(path: String) {
+        val remaining = _uiState.value.openEditorTabs.filterNot { it == path }
+        val currentPath = _uiState.value.editorSession?.path
+        _uiState.update {
+            it.copy(
+                openEditorTabs = remaining,
+                editorSession = if (currentPath == path) null else it.editorSession,
+                zenMode = if (remaining.isEmpty()) false else it.zenMode,
+            )
+        }
+        if (currentPath == path && remaining.isNotEmpty()) {
+            openFileInEditor(remaining.last())
+        }
+    }
+
+    fun toggleZenMode() {
+        _uiState.update { it.copy(zenMode = !it.zenMode) }
+    }
+
+    fun exportStagedFilesToZip(uri: Uri) {
+        val app = getApplication<Application>()
+        val files = _uiState.value.stagedFiles
+        if (files.isEmpty()) {
+            _uiState.update { it.copy(snackbarMessage = "No staged files to export") }
+            return
+        }
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    app.contentResolver.openOutputStream(uri)?.use { out ->
+                        ZipOutputStream(out).use { zos ->
+                            for ((path, staged) in files.toSortedMap()) {
+                                zos.putNextEntry(ZipEntry(path))
+                                zos.write(staged.content)
+                                zos.closeEntry()
+                            }
+                        }
+                    } ?: error("Unable to open destination ZIP")
+                }
+                _uiState.update { it.copy(snackbarMessage = "Exported ${files.size} staged file(s) to ZIP") }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                _uiState.update { it.copy(snackbarMessage = "Export failed: ${e.message}") }
+            }
+        }
+    }
+
+    fun saveEditorContent(path: String, content: String) {
+        try {
+            val rules = _uiState.value.repoDefaults.executableRules
+            val staged = ZipArchiveImporter.stageSingleFile(
+                repoPath = path,
+                bytes = content.toByteArray(Charsets.UTF_8),
+                executableRules = rules,
+            )
+            val merged = _uiState.value.stagedFiles + (staged.path to staged)
+            _uiState.update {
+                it.copy(
+                    stagedFiles = merged,
+                    explicitDeletions = it.explicitDeletions - staged.path,
+                    sourceLabel = "${merged.size} staged file(s)",
+                    editorSession = EditorSessionState(
+                        path = staged.path,
+                        originalContent = content,
+                        loading = false,
+                    ),
+                    snackbarMessage = "Staged edits to ${staged.path}",
+                )
+            }
+            recomputeDiff()
+        } catch (e: Exception) {
+            _uiState.update { it.copy(snackbarMessage = "Save failed: ${e.message}") }
+        }
+    }
+
+    fun stageFileDeletion(path: String) {
+        val inRemote = _uiState.value.remoteTree.any { it.path == path && it.type == "blob" }
+        _uiState.update { state ->
+            state.copy(
+                stagedFiles = state.stagedFiles - path,
+                explicitDeletions = if (inRemote) state.explicitDeletions + path else state.explicitDeletions,
+                editorSession = if (state.editorSession?.path == path) null else state.editorSession,
+                snackbarMessage = if (inRemote) "Staged deletion of $path" else "Removed $path from staging",
+            )
+        }
+        recomputeDiff()
+    }
+
+    fun closeEditor() {
+        _uiState.update { it.copy(editorSession = null, zenMode = false) }
+    }
+
     fun openDiffViewer(item: FileDiffItem) {
         val repo = _uiState.value.selectedRepo ?: return
         _uiState.update { it.copy(diffViewer = DiffViewerState(item = item, loading = true)) }
@@ -723,6 +922,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                             _uiState.update { it.copy(branches = updatedBranches) }
                         }
                     }
+                    _uiState.update { it.copy(explicitDeletions = emptySet()) }
                     loadRemoteTree(repo, state.selectedBranch)
                     refreshReleasesAndCi()
                 }
@@ -839,7 +1039,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun recomputeDiff() {
         val state = _uiState.value
-        if (state.stagedFiles.isEmpty()) {
+        if (state.stagedFiles.isEmpty() && state.explicitDeletions.isEmpty()) {
             _uiState.update { it.copy(diffResult = null) }
             return
         }
@@ -858,6 +1058,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
             localFiles = state.stagedFiles,
             remoteEntries = state.remoteTree,
             options = options,
+            explicitDeletions = state.explicitDeletions,
         )
         val activePaths = rawResult.items.map { it.path }.toSet()
         val preservedExcluded = state.excludedPaths.intersect(activePaths)

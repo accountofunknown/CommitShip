@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Difference
 import androidx.compose.material.icons.filled.FolderCopy
@@ -40,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import io.commitship.app.data.ThemePreference
 import io.commitship.app.ui.screens.CommitPushSheet
 import io.commitship.app.ui.screens.DiffViewerSheet
+import io.commitship.app.ui.screens.EditorScreen
 import io.commitship.app.ui.screens.ReleasesCiScreen
 import io.commitship.app.ui.screens.ReposScreen
 import io.commitship.app.ui.screens.SettingsAuthScreen
@@ -83,8 +85,11 @@ fun CommitShipApp(
         return
     }
 
+    val hideChrome = uiState.zenMode && uiState.activeTab == AppTab.EDITOR && uiState.editorSession != null
+
     Scaffold(
         topBar = {
+            if (!hideChrome) {
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -140,14 +145,22 @@ fun CommitShipApp(
                     }
                 },
             )
+            }
         },
         bottomBar = {
+            if (!hideChrome) {
             NavigationBar {
                 NavigationBarItem(
                     selected = uiState.activeTab == AppTab.REPOS,
                     onClick = { viewModel.setActiveTab(AppTab.REPOS) },
                     icon = { Icon(Icons.Default.FolderCopy, contentDescription = null) },
                     label = { Text("Repos") },
+                )
+                NavigationBarItem(
+                    selected = uiState.activeTab == AppTab.EDITOR,
+                    onClick = { viewModel.setActiveTab(AppTab.EDITOR) },
+                    icon = { Icon(Icons.Default.Code, contentDescription = null) },
+                    label = { Text("Editor") },
                 )
                 NavigationBarItem(
                     selected = uiState.activeTab == AppTab.STAGE_DIFF,
@@ -161,6 +174,7 @@ fun CommitShipApp(
                     icon = { Icon(Icons.Default.RocketLaunch, contentDescription = null) },
                     label = { Text("Releases & CI") },
                 )
+            }
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -176,6 +190,17 @@ fun CommitShipApp(
                     onSearchChange = viewModel::updateRepoSearch,
                     onRefresh = viewModel::refreshAccountAndRepos,
                     onSelectRepo = viewModel::selectRepo,
+                )
+                AppTab.EDITOR -> EditorScreen(
+                    uiState = uiState,
+                    onOpenFile = viewModel::openFileInEditor,
+                    onCreateNewFile = viewModel::createNewFileInEditor,
+                    onDeleteFile = viewModel::stageFileDeletion,
+                    onSaveEditorContent = viewModel::saveEditorContent,
+                    onCloseTab = viewModel::closeEditorTab,
+                    onCloseEditor = viewModel::closeEditor,
+                    onExportStagedZip = viewModel::exportStagedFilesToZip,
+                    onToggleZenMode = viewModel::toggleZenMode,
                 )
                 AppTab.STAGE_DIFF -> StageDiffScreen(
                     uiState = uiState,

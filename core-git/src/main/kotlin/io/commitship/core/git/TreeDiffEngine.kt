@@ -73,8 +73,8 @@ data class TreeDiffResult(
 
 /**
  * Compares local staged files against a remote GitHub Git tree using Git blob SHA-1 hashes.
- * Preserves remote 100755 executable bits, enforces gradlew and shell-script executable rules, and guards
- * protected paths during Sync + Prune.
+ * Preserves remote 100755 executable bits, enforces gradlew and shell-script executable rules,
+ * supports explicit file deletions from the in-app editor, and guards protected paths during Sync + Prune.
  */
 object TreeDiffEngine {
 
@@ -82,12 +82,14 @@ object TreeDiffEngine {
         localFiles: Map<String, StagedFile>,
         remoteEntries: List<RemoteTreeEntry>,
         options: DiffOptions = DiffOptions(),
+        explicitDeletions: Set<String> = emptySet(),
     ): TreeDiffResult {
         val remoteBlobs = remoteEntries
             .filter { it.type == "blob" }
             .associateBy { it.path }
 
         val diffItems = mutableListOf<FileDiffItem>()
+        val deletedPathsAdded = mutableSetOf<String>()
 
         // 1. Evaluate all local files against remote blobs
         for ((path, local) in localFiles.toSortedMap()) {
@@ -153,14 +155,32 @@ object TreeDiffEngine {
             }
         }
 
-        // 2. Evaluate deletions only in SYNC_AND_PRUNE mode
+        // 2. Evaluate explicit user-requested file deletions (e.g. from the in-app file explorer)
+        for (path in explicitDeletions.sorted()) {
+            if (localFiles.containsKey(path)) continue
+            val remote = remoteBlobs[path] ?: continue
+            diffItems.add(
+                FileDiffItem(
+                    path = path,
+                    changeType = ChangeType.DELETED,
+                    localFile = null,
+                    remoteEntry = remote,
+                    targetMode = remote.mode,
+                    sizeDeltaBytes = -(remote.size ?: 0L),
+                    included = true,
+                )
+            )
+            deletedPathsAdded.add(path)
+        }
+
+        // 3. Evaluate automatic pruning deletions only in SYNC_AND_PRUNE mode
         if (options.syncMode == SyncMode.SYNC_AND_PRUNE) {
             val normalizedManaged = options.managedFolders
                 .map { it.trim().trim('/') }
                 .filter { it.isNotEmpty() }
 
             for ((path, remote) in remoteBlobs.toSortedMap()) {
-                if (localFiles.containsKey(path)) continue
+                if (localFiles.containsKey(path) || path in deletedPathsAdded) continue
                 if (isProtected(path, options.protectedPaths)) continue
 
                 val inManagedScope = normalizedManaged.isEmpty() ||

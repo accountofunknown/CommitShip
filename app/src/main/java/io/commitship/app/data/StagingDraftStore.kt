@@ -2,12 +2,20 @@ package io.commitship.app.data
 
 import android.content.Context
 import io.commitship.app.ui.StagingOrigin
+import io.commitship.core.git.GitBlobHasher
 import io.commitship.core.git.StagedFile
 import java.io.File
 import java.security.MessageDigest
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+
+enum class DraftSaveResult {
+    SAVED,
+    CLEARED,
+    SKIPPED_TOO_LARGE,
+    FAILED,
+}
 
 @Serializable
 data class PersistedFileEntry(
@@ -51,8 +59,10 @@ data class RestoredStagingDraft(
 
 /**
  * Persists staged files, base SHAs, exclusions, and unsaved editor drafts in app-private storage
- * so work survives Android background process death. All disk operations are serialized and
- * written via staging temp files to avoid partial/corrupted drafts.
+ * so work survives Android background process death.
+ *
+ * Blobs are content-addressed by Git blob SHA-1 (`<sha>.bin`) and hash-verified on restore so an
+ * interrupted write can never mix up one file's content under another file's path.
  */
 class StagingDraftStore(context: Context) {
 
@@ -75,31 +85,40 @@ class StagingDraftStore(context: Context) {
         explicitDeletions: Set<String>,
         excludedPaths: Set<String>,
         openEditorTabs: List<String>,
-    ) = synchronized(ioLock) {
+    ): DraftSaveResult = synchronized(ioLock) {
         runCatching {
             val dir = workspaceDir(repoFullName, branch)
             if (stagedFiles.isEmpty() && explicitDeletions.isEmpty()) {
                 File(dir, MANIFEST_FILE).delete()
                 File(dir, BLOBS_DIR).deleteRecursively()
-                return@runCatching
+                return@runCatching DraftSaveResult.CLEARED
             }
             val totalBytes = stagedFiles.values.sumOf { it.sizeBytes.toLong() }
             if (totalBytes > MAX_PERSISTED_BYTES) {
                 // Remove any older smaller draft so a stale snapshot is never restored later
                 File(dir, MANIFEST_FILE).delete()
                 File(dir, BLOBS_DIR).deleteRecursively()
-                return@runCatching
+                return@runCatching DraftSaveResult.SKIPPED_TOO_LARGE
             }
 
             dir.mkdirs()
-            val tempBlobsDir = File(dir, "${BLOBS_DIR}.tmp").apply {
-                deleteRecursively()
-                mkdirs()
-            }
+            val liveBlobsDir = File(dir, BLOBS_DIR).apply { mkdirs() }
             val entries = mutableListOf<PersistedFileEntry>()
-            stagedFiles.values.forEachIndexed { idx, file ->
-                val storageName = "blob_${idx}.bin"
-                File(tempBlobsDir, storageName).writeBytes(file.content)
+            val referencedNames = mutableSetOf<String>()
+
+            // 1. Write content-addressed blobs first (existing matching SHA files stay intact)
+            stagedFiles.values.forEach { file ->
+                val storageName = "${file.blobSha}.bin"
+                referencedNames.add(storageName)
+                val targetBlob = File(liveBlobsDir, storageName)
+                if (!targetBlob.exists() || targetBlob.length() != file.content.size.toLong()) {
+                    val tempBlob = File(liveBlobsDir, "$storageName.tmp")
+                    tempBlob.writeBytes(file.content)
+                    if (!tempBlob.renameTo(targetBlob)) {
+                        targetBlob.writeBytes(file.content)
+                        tempBlob.delete()
+                    }
+                }
                 entries.add(
                     PersistedFileEntry(
                         path = file.path,
@@ -109,6 +128,8 @@ class StagingDraftStore(context: Context) {
                     )
                 )
             }
+
+            // 2. Atomically publish manifest referencing only the written content-addressed blobs
             val manifest = PersistedStagingManifest(
                 stagingOriginName = stagingOrigin.name,
                 sourceLabel = sourceLabel,
@@ -122,19 +143,20 @@ class StagingDraftStore(context: Context) {
             )
             val tempManifest = File(dir, "${MANIFEST_FILE}.tmp")
             tempManifest.writeText(json.encodeToString(manifest), Charsets.UTF_8)
-
-            val liveBlobsDir = File(dir, BLOBS_DIR)
-            liveBlobsDir.deleteRecursively()
-            if (!tempBlobsDir.renameTo(liveBlobsDir)) {
-                tempBlobsDir.copyRecursively(liveBlobsDir, overwrite = true)
-                tempBlobsDir.deleteRecursively()
-            }
             val liveManifest = File(dir, MANIFEST_FILE)
             if (!tempManifest.renameTo(liveManifest)) {
                 liveManifest.writeText(tempManifest.readText(Charsets.UTF_8), Charsets.UTF_8)
                 tempManifest.delete()
             }
-        }
+
+            // 3. Garbage-collect unreferenced blobs only AFTER manifest swap succeeds
+            liveBlobsDir.listFiles()?.forEach { candidate ->
+                if (candidate.name !in referencedNames) {
+                    candidate.delete()
+                }
+            }
+            DraftSaveResult.SAVED
+        }.getOrDefault(DraftSaveResult.FAILED)
     }
 
     fun loadStagingDraft(repoFullName: String, branch: String): RestoredStagingDraft? = synchronized(ioLock) {
@@ -150,9 +172,12 @@ class StagingDraftStore(context: Context) {
             for (entry in manifest.files) {
                 val blobFile = File(blobsDir, entry.storageName)
                 if (!blobFile.exists()) continue
+                val bytes = blobFile.readBytes()
+                // Strict integrity check: reject any blob whose Git SHA-1 does not match the manifest
+                if (GitBlobHasher.sha1(bytes) != entry.blobSha) continue
                 restoredFiles[entry.path] = StagedFile(
                     path = entry.path,
-                    content = blobFile.readBytes(),
+                    content = bytes,
                     blobSha = entry.blobSha,
                     executable = entry.executable,
                 )

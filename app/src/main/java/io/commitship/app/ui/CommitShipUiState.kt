@@ -47,11 +47,15 @@ data class PendingZipUnwrap(
 data class EditorSessionState(
     val path: String,
     val originalContent: String = "",
+    val draftContent: String? = null,
     val openedBaseSha: String? = null,
     val loading: Boolean = false,
     val isBinary: Boolean = false,
     val error: String? = null,
-)
+) {
+    val effectiveContent: String get() = draftContent ?: originalContent
+    val hasUnsavedChanges: Boolean get() = draftContent != null && draftContent != originalContent
+}
 
 data class DiffViewerState(
     val item: FileDiffItem,

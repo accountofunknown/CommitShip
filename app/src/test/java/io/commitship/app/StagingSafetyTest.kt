@@ -245,4 +245,18 @@ class StagingSafetyTest {
         )
         assertFalse(afterRefresh.diffResult!!.items.first { it.path == "docs/notes.md" }.included)
     }
+
+    @Test
+    fun `editor session tracks unsaved draft content distinctly from original content`() {
+        val clean = EditorSessionState(path = "Main.kt", originalContent = "fun main() {}")
+        assertFalse(clean.hasUnsavedChanges)
+        assertEquals("fun main() {}", clean.effectiveContent)
+
+        val dirty = clean.copy(draftContent = "fun main() { println(1) }")
+        assertTrue(dirty.hasUnsavedChanges)
+        assertEquals("fun main() { println(1) }", dirty.effectiveContent)
+
+        val reverted = dirty.copy(draftContent = "fun main() {}")
+        assertFalse(reverted.hasUnsavedChanges)
+    }
 }

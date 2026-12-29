@@ -63,6 +63,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -118,6 +119,8 @@ fun EditorScreen(
     onOpenFile: (String) -> Unit,
     onCreateNewFile: (String, String) -> Unit,
     onDeleteFile: (String) -> Unit,
+    onEditorContentChanged: (path: String, content: String) -> Unit,
+    onDiscardEditorDraft: (path: String) -> Unit,
     onSaveEditorContent: (path: String, content: String) -> Unit,
     onCloseTab: (String) -> Unit,
     onCloseEditor: () -> Unit,
@@ -143,6 +146,8 @@ fun EditorScreen(
             session = session,
             onSwitchTab = onOpenFile,
             onCloseTab = onCloseTab,
+            onContentChanged = { content -> onEditorContentChanged(session.path, content) },
+            onDiscardDraft = { onDiscardEditorDraft(session.path) },
             onSave = { content -> onSaveEditorContent(session.path, content) },
             onClose = onCloseEditor,
             onToggleZenMode = onToggleZenMode,
@@ -166,6 +171,8 @@ private fun CodeEditorWorkspace(
     session: EditorSessionState,
     onSwitchTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
+    onContentChanged: (String) -> Unit,
+    onDiscardDraft: () -> Unit,
     onSave: (String) -> Unit,
     onClose: () -> Unit,
     onToggleZenMode: () -> Unit,
@@ -182,9 +189,16 @@ private fun CodeEditorWorkspace(
         CodeSyntaxVisualTransformation(session.path, palette)
     }
 
-    var textFieldValue by remember(session.path, session.originalContent) {
-        mutableStateOf(TextFieldValue(session.originalContent))
+    var textFieldValue by remember(session.path, session.originalContent, session.loading) {
+        mutableStateOf(TextFieldValue(session.effectiveContent))
     }
+    LaunchedEffect(session.path, session.draftContent) {
+        val restored = session.draftContent
+        if (restored != null && textFieldValue.text == session.originalContent && restored != textFieldValue.text) {
+            textFieldValue = TextFieldValue(restored, TextRange(restored.length))
+        }
+    }
+    var pendingExitAction by remember(session.path) { mutableStateOf<(() -> Unit)?>(null) }
     val undoStack = remember(session.path, session.originalContent) { mutableStateListOf<String>() }
     val redoStack = remember(session.path, session.originalContent) { mutableStateListOf<String>() }
 
@@ -219,12 +233,24 @@ private fun CodeEditorWorkspace(
     }
 
     fun pushEdit(newValue: TextFieldValue) {
-        if (newValue.text != textFieldValue.text) {
+        val changed = newValue.text != textFieldValue.text
+        if (changed) {
             if (undoStack.size >= 50) undoStack.removeAt(0)
             undoStack.add(textFieldValue.text)
             redoStack.clear()
         }
         textFieldValue = newValue
+        if (changed) {
+            onContentChanged(newValue.text)
+        }
+    }
+
+    fun requestProtectedExit(action: () -> Unit) {
+        if (isDirty) {
+            pendingExitAction = action
+        } else {
+            action()
+        }
     }
 
     fun applyTextResult(res: io.commitship.core.git.TextEditResult) {
@@ -275,7 +301,7 @@ private fun CodeEditorWorkspace(
                         Surface(
                             color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                             shape = MaterialTheme.shapes.small,
-                            modifier = Modifier.clickable { onSwitchTab(tabPath) },
+                            modifier = Modifier.clickable { if (!active) requestProtectedExit { onSwitchTab(tabPath) } },
                         ) {
                             Row(
                                 modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
@@ -292,7 +318,7 @@ private fun CodeEditorWorkspace(
                                     contentDescription = "Close tab",
                                     modifier = Modifier
                                         .size(14.dp)
-                                        .clickable { onCloseTab(tabPath) },
+                                        .clickable { if (active) requestProtectedExit { onCloseTab(tabPath) } else onCloseTab(tabPath) },
                                 )
                             }
                         }
@@ -309,7 +335,7 @@ private fun CodeEditorWorkspace(
                     .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onClose) {
+                IconButton(onClick = { requestProtectedExit(onClose) }) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to files")
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -335,6 +361,7 @@ private fun CodeEditorWorkspace(
                             redoStack.add(textFieldValue.text)
                             val prev = undoStack.removeAt(undoStack.lastIndex)
                             textFieldValue = TextFieldValue(prev, TextRange(prev.length))
+                            onContentChanged(prev)
                         }
                     },
                     enabled = undoStack.isNotEmpty(),
@@ -347,6 +374,7 @@ private fun CodeEditorWorkspace(
                             undoStack.add(textFieldValue.text)
                             val next = redoStack.removeAt(redoStack.lastIndex)
                             textFieldValue = TextFieldValue(next, TextRange(next.length))
+                            onContentChanged(next)
                         }
                     },
                     enabled = redoStack.isNotEmpty(),
@@ -756,6 +784,43 @@ private fun CodeEditorWorkspace(
                 }
             }
         }
+    }
+
+    pendingExitAction?.let { proceed ->
+        AlertDialog(
+            onDismissRequest = { pendingExitAction = null },
+            title = { Text("Unsaved changes") },
+            text = {
+                Text("You have unsaved edits in ${session.path.substringAfterLast('/')}. Save and stage them before leaving?")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSave(textFieldValue.text)
+                        pendingExitAction = null
+                        proceed()
+                    },
+                ) {
+                    Text("Save & continue")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = {
+                            onDiscardDraft()
+                            pendingExitAction = null
+                            proceed()
+                        },
+                    ) {
+                        Text("Discard")
+                    }
+                    TextButton(onClick = { pendingExitAction = null }) {
+                        Text("Cancel")
+                    }
+                }
+            },
+        )
     }
 
     if (showJumpDialog) {

@@ -196,6 +196,8 @@ fun CommitShipApp(
                     onOpenFile = viewModel::openFileInEditor,
                     onCreateNewFile = viewModel::createNewFileInEditor,
                     onDeleteFile = viewModel::stageFileDeletion,
+                    onEditorContentChanged = viewModel::updateEditorDraft,
+                    onDiscardEditorDraft = viewModel::discardEditorDraft,
                     onSaveEditorContent = viewModel::saveEditorContent,
                     onCloseTab = viewModel::closeEditorTab,
                     onCloseEditor = viewModel::closeEditor,

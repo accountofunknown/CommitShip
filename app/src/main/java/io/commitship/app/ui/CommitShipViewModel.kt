@@ -7,6 +7,8 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.commitship.app.data.RepoPreferencesStore
+import io.commitship.app.data.DraftSaveResult
+import io.commitship.app.data.PersistedEditorDraft
 import io.commitship.app.data.StagingDraftStore
 import io.commitship.app.data.ThemePreference
 import io.commitship.app.security.SecureTokenStore
@@ -30,6 +32,7 @@ import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,6 +50,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
     private val prefsStore = RepoPreferencesStore(application)
     private val draftStore = StagingDraftStore(application)
     private val draftMutex = Mutex()
+    private var editorDraftSaveJob: Job? = null
     private val api = GitHubApiClient(tokenProvider = { tokenStore.getToken() })
     private val orchestrator = AtomicCommitOrchestrator(api)
 
@@ -534,11 +538,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         val app = getApplication<Application>()
         val pending = uris.map { uri ->
             val name = resolveDisplayName(app, uri) ?: "file"
-            val suggestedPath = if (name.endsWith(".yml") || name.endsWith(".yaml")) {
-                ".github/workflows/$name"
-            } else {
-                name
-            }
+            val suggestedPath = name
             PendingSingleFile(uri = uri, displayName = name, targetRepoPath = suggestedPath)
         }
         _uiState.update { it.copy(pendingSingleFiles = pending) }
@@ -686,16 +686,20 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         val staged = state.stagedFiles[path]
         if (staged != null) {
             val isBin = UnifiedDiffGenerator.isBinary(staged.content)
+            val baseText = if (isBin) "" else staged.content.decodeToString()
             _uiState.update {
                 it.copy(
                     editorSession = EditorSessionState(
                         path = path,
-                        originalContent = if (isBin) "" else staged.content.decodeToString(),
+                        originalContent = baseText,
                         openedBaseSha = capturedBaseSha,
                         loading = false,
                         isBinary = isBin,
                     )
                 )
+            }
+            if (!isBin) {
+                restoreEditorDraftIfPresent(repo.fullName, state.selectedBranch, path, baseText)
             }
             return
         }
@@ -730,15 +734,32 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                     .also { blobCache[remote.sha] = it }
                 if (_uiState.value.selectedRepo?.fullName != repo.fullName) return@launch
                 val isBin = UnifiedDiffGenerator.isBinary(bytes)
+                val baseText = if (isBin) "" else bytes.decodeToString()
+                val savedDraft = if (!isBin) {
+                    withContext(Dispatchers.IO) {
+                        draftMutex.withLock {
+                            draftStore.loadEditorDraft(repo.fullName, state.selectedBranch, path)
+                        }
+                    }
+                } else {
+                    null
+                }
+                val restoredDraftText = savedDraft?.content?.takeIf { it != baseText }
                 _uiState.update {
                     it.copy(
                         editorSession = EditorSessionState(
                             path = path,
-                            originalContent = if (isBin) "" else bytes.decodeToString(),
-                            openedBaseSha = remote.sha,
+                            originalContent = baseText,
+                            draftContent = restoredDraftText,
+                            openedBaseSha = savedDraft?.openedBaseSha ?: remote.sha,
                             loading = false,
                             isBinary = isBin,
-                        )
+                        ),
+                        snackbarMessage = if (restoredDraftText != null) {
+                            "Restored unsaved draft for $path"
+                        } else {
+                            it.snackbarMessage
+                        },
                     )
                 }
             } catch (e: Exception) {
@@ -840,6 +861,93 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    private fun restoreEditorDraftIfPresent(
+        repoFullName: String,
+        branch: String,
+        path: String,
+        baseText: String,
+    ) {
+        viewModelScope.launch {
+            val savedDraft = withContext(Dispatchers.IO) {
+                draftMutex.withLock {
+                    draftStore.loadEditorDraft(repoFullName, branch, path)
+                }
+            } ?: return@launch
+            if (savedDraft.content == baseText) return@launch
+            _uiState.update { current ->
+                val session = current.editorSession
+                if (current.selectedRepo?.fullName == repoFullName &&
+                    current.selectedBranch == branch &&
+                    session != null &&
+                    session.path == path &&
+                    !session.hasUnsavedChanges
+                ) {
+                    current.copy(
+                        editorSession = session.copy(
+                            draftContent = savedDraft.content,
+                            openedBaseSha = savedDraft.openedBaseSha ?: session.openedBaseSha,
+                        ),
+                        snackbarMessage = "Restored unsaved draft for $path",
+                    )
+                } else {
+                    current
+                }
+            }
+        }
+    }
+
+    fun updateEditorDraft(path: String, content: String) {
+        val stateNow = _uiState.value
+        val repo = stateNow.selectedRepo ?: return
+        val branch = stateNow.selectedBranch
+        val session = stateNow.editorSession?.takeIf { it.path == path } ?: return
+        val draftValue = if (content == session.originalContent) null else content
+        _uiState.update { current ->
+            val active = current.editorSession
+            if (active != null && active.path == path) {
+                current.copy(editorSession = active.copy(draftContent = draftValue))
+            } else {
+                current
+            }
+        }
+        editorDraftSaveJob?.cancel()
+        editorDraftSaveJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(350L)
+            draftMutex.withLock {
+                val payload = draftValue?.let {
+                    PersistedEditorDraft(
+                        path = path,
+                        content = it,
+                        openedBaseSha = session.openedBaseSha,
+                    )
+                }
+                draftStore.saveEditorDraft(repo.fullName, branch, payload)
+            }
+        }
+    }
+
+    fun discardEditorDraft(path: String) {
+        val stateNow = _uiState.value
+        val repo = stateNow.selectedRepo
+        val branch = stateNow.selectedBranch
+        editorDraftSaveJob?.cancel()
+        _uiState.update { current ->
+            val active = current.editorSession
+            if (active != null && active.path == path) {
+                current.copy(editorSession = active.copy(draftContent = null))
+            } else {
+                current
+            }
+        }
+        if (repo != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                draftMutex.withLock {
+                    draftStore.saveEditorDraft(repo.fullName, branch, null)
+                }
+            }
+        }
+    }
+
     fun saveEditorContent(path: String, content: String) {
         try {
             val rules = _uiState.value.repoDefaults.executableRules
@@ -855,6 +963,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                     savedContent = content,
                 )
             }
+            discardEditorDraft(path)
             persistCurrentStagingDraft()
         } catch (e: Exception) {
             _uiState.update { it.copy(snackbarMessage = "Save failed: ${e.message}") }
@@ -862,6 +971,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun stageFileDeletion(path: String) {
+        discardEditorDraft(path)
         _uiState.update { state ->
             StagingStateReducer.applyFileDeletion(state = state, path = path)
         }
@@ -1136,7 +1246,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         val repo = snapshot.selectedRepo ?: return
         val branch = snapshot.selectedBranch
         viewModelScope.launch(Dispatchers.IO) {
-            draftMutex.withLock {
+            val result = draftMutex.withLock {
                 draftStore.saveStagingDraft(
                     repoFullName = repo.fullName,
                     branch = branch,
@@ -1150,6 +1260,13 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                     excludedPaths = snapshot.excludedPaths,
                     openEditorTabs = snapshot.openEditorTabs,
                 )
+            }
+            if (result == DraftSaveResult.SKIPPED_TOO_LARGE) {
+                _uiState.update {
+                    it.copy(
+                        snackbarMessage = "Staged files exceed 40 MB draft limit — changes won't auto-restore if the app is closed",
+                    )
+                }
             }
         }
     }

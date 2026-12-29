@@ -212,6 +212,41 @@ fun StageDiffScreen(
                 }
             }
 
+            if (uiState.skippedSensitivePaths.isNotEmpty()) {
+                item {
+                    val preview = uiState.skippedSensitivePaths.take(4).joinToString(", ")
+                    val suffix = if (uiState.skippedSensitivePaths.size > 4) {
+                        " (+${uiState.skippedSensitivePaths.size - 4} more)"
+                    } else {
+                        ""
+                    }
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        ),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = "Blocked sensitive files",
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                            Text(
+                                text = "Skipped ${uiState.skippedSensitivePaths.size} sensitive/build file(s): $preview$suffix",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                    }
+                }
+            }
+
             // Source picker card (SAF - zero storage permissions)
             item {
                 Card(

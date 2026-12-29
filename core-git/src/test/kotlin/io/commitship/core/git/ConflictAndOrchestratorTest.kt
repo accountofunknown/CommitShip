@@ -9,11 +9,13 @@ import io.commitship.core.github.GitHubApiClient
 import io.commitship.core.github.GitHubDataGateway
 import io.commitship.core.github.PullRequestResponse
 import io.commitship.core.github.RemoteTreeSnapshot
+import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -201,10 +203,51 @@ class ConflictAndOrchestratorTest {
         assertEquals(8, fake.lastTreeEntries.size)
         assertEquals("feat/batch-upload", success.targetBranch)
         assertEquals("https://github.com/user/demo/pull/42", success.pullRequestUrl)
+        assertNull(success.pullRequestWarning)
         assertEquals(listOf("feat/batch-upload" to "commit_new"), fake.updatedRefs)
     }
 
-    private class FakeGateway(private val liveHeadSha: String) : GitHubDataGateway {
+    @Test
+    fun `orchestrator returns partial success with warning when branch push succeeds but PR fails`() = runTest {
+        val fake = FakeGateway(liveHeadSha = "head_1", failPullRequest = true)
+        val orchestrator = AtomicCommitOrchestrator(fake)
+
+        val outcome = orchestrator.commitAndPush(
+            AtomicCommitRequest(
+                owner = "user",
+                repo = "demo",
+                baseBranch = "main",
+                baseCommitSha = "head_1",
+                baseTreeSha = "tree_1",
+                commitTitle = "New branch with PR permission error",
+                selectedChanges = listOf(
+                    FileDiffItem(
+                        path = "README.md",
+                        changeType = ChangeType.MODIFIED,
+                        localFile = ZipArchiveImporter.stageSingleFile("README.md", "# Updated".toByteArray()),
+                        remoteEntry = RemoteTreeEntry("README.md", "100644", "blob", "old_sha", 4),
+                        targetMode = FileDiffItem.MODE_FILE,
+                        sizeDeltaBytes = 5,
+                    )
+                ),
+                createNewBranchName = "feat/pr-fallback",
+                openPullRequest = true,
+            )
+        )
+
+        assertTrue(outcome is AtomicCommitOutcome.Success)
+        val success = outcome as AtomicCommitOutcome.Success
+        assertEquals("feat/pr-fallback", success.targetBranch)
+        assertEquals("commit_new", success.commitSha)
+        assertNull(success.pullRequestUrl)
+        assertNotNull(success.pullRequestWarning)
+        assertTrue(success.pullRequestWarning!!.contains("feat/pr-fallback"))
+    }
+
+    private class FakeGateway(
+        private val liveHeadSha: String,
+        private val failPullRequest: Boolean = false,
+    ) : GitHubDataGateway {
         private val blobCounter = AtomicInteger(0)
         val uploadedBlobs: MutableList<ByteArray> = Collections.synchronizedList(mutableListOf())
         var lastTreeEntries: List<CreateTreeEntryDto> = emptyList()
@@ -257,6 +300,11 @@ class ConflictAndOrchestratorTest {
             body: String,
             head: String,
             base: String,
-        ) = PullRequestResponse(number = 42, htmlUrl = "https://github.com/$owner/$repo/pull/42", title = title)
+        ): PullRequestResponse {
+            if (failPullRequest) {
+                throw IOException("403 Resource not accessible by personal access token")
+            }
+            return PullRequestResponse(number = 42, htmlUrl = "https://github.com/$owner/$repo/pull/42", title = title)
+        }
     }
 }

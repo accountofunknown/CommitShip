@@ -6,6 +6,7 @@ import io.commitship.core.git.ConflictGuard
 import io.commitship.core.git.FileDiffItem
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -42,6 +43,7 @@ sealed class AtomicCommitOutcome {
         val uploadedBlobCount: Int,
         val pullRequestUrl: String? = null,
         val pullRequestNumber: Int? = null,
+        val pullRequestWarning: String? = null,
     ) : AtomicCommitOutcome()
 
     data class Conflict(
@@ -165,6 +167,7 @@ class AtomicCommitOrchestrator(
         val finalBranch: String
         var prUrl: String? = null
         var prNumber: Int? = null
+        var prWarning: String? = null
 
         if (newBranch != null) {
             gateway.createBranchRef(
@@ -176,18 +179,23 @@ class AtomicCommitOrchestrator(
             finalBranch = newBranch
             if (request.openPullRequest) {
                 onStage(CommitStage.OpeningPullRequest)
-                val pr = gateway.createPullRequest(
-                    owner = request.owner,
-                    repo = request.repo,
-                    title = request.commitTitle.trim(),
-                    body = request.commitBody.trim().ifBlank {
-                        "Atomic commit pushed via CommitShip (${actionable.size} file changes)."
-                    },
-                    head = newBranch,
-                    base = request.baseBranch,
-                )
-                prUrl = pr.htmlUrl
-                prNumber = pr.number
+                try {
+                    val pr = gateway.createPullRequest(
+                        owner = request.owner,
+                        repo = request.repo,
+                        title = request.commitTitle.trim(),
+                        body = request.commitBody.trim().ifBlank {
+                            "Atomic commit pushed via CommitShip (${actionable.size} file changes)."
+                        },
+                        head = newBranch,
+                        base = request.baseBranch,
+                    )
+                    prUrl = pr.htmlUrl
+                    prNumber = pr.number
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    prWarning = "Commit and branch '$newBranch' were pushed, but opening the Pull Request failed: ${e.message}. Open the PR manually on GitHub."
+                }
             }
         } else {
             gateway.updateBranchRef(
@@ -208,6 +216,7 @@ class AtomicCommitOrchestrator(
             uploadedBlobCount = itemsNeedingUpload.size,
             pullRequestUrl = prUrl,
             pullRequestNumber = prNumber,
+            pullRequestWarning = prWarning,
         )
     }
 }

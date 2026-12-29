@@ -36,28 +36,62 @@ data class ZipImportResult(
     val files: Map<String, StagedFile>,
     val unwrappedRootFolder: String?,
     val ignoredCount: Int,
+    val skippedSensitivePaths: List<String> = emptyList(),
 )
 
 /**
  * Imports local ZIP archives from SAF InputStreams with strict path-traversal rejection,
- * zip-bomb limits, macOS/Git metadata filtering, and automatic single-top-folder unwrapping.
+ * mobile-safe memory & zip-bomb limits, secret/build-artifact filtering, macOS/Git metadata
+ * stripping, and repository-aware single-top-folder unwrapping.
  */
 object ZipArchiveImporter {
 
     const val DEFAULT_MAX_ENTRIES = 10_000
-    const val DEFAULT_MAX_TOTAL_BYTES = 150L * 1024L * 1024L // 150 MB
+    const val DEFAULT_MAX_TOTAL_BYTES = 40L * 1024L * 1024L // 40 MB mobile-safe heap cap
+    const val DEFAULT_MAX_SINGLE_FILE_BYTES = 15L * 1024L * 1024L // 15 MB per file
 
     val DEFAULT_EXECUTABLE_RULES: List<String> = listOf("gradlew", "*.sh")
 
     private val DRIVE_LETTER_REGEX = Regex("^[A-Za-z]:.*")
 
+    private val BLOCKED_DIRECTORY_SEGMENTS = setOf(
+        "build",
+        ".gradle",
+        ".idea",
+        "node_modules",
+        ".cxx",
+    )
+
+    private val SENSITIVE_EXACT_FILENAMES = setOf(
+        "local.properties",
+        "secrets.properties",
+        "keystore.properties",
+        "google-services.json",
+        ".env",
+        "id_rsa",
+        "id_ed25519",
+    )
+
+    private val SENSITIVE_EXTENSIONS = setOf(
+        ".jks",
+        ".keystore",
+        ".p12",
+        ".pfx",
+        ".pem",
+        ".key",
+    )
+
     fun importZip(
         inputStream: InputStream,
         executableRules: List<String> = DEFAULT_EXECUTABLE_RULES,
+        existingRemoteTopFolders: Set<String> = emptySet(),
+        blockSensitiveFiles: Boolean = true,
         maxEntries: Int = DEFAULT_MAX_ENTRIES,
         maxTotalBytes: Long = DEFAULT_MAX_TOTAL_BYTES,
+        maxSingleFileBytes: Long = DEFAULT_MAX_SINGLE_FILE_BYTES,
     ): ZipImportResult {
         val rawFiles = linkedMapOf<String, ByteArray>()
+        val skippedSensitive = mutableListOf<String>()
         var ignoredCount = 0
         var entryCount = 0
         var totalBytes = 0L
@@ -88,13 +122,20 @@ object ZipArchiveImporter {
 
                 val baos = ByteArrayOutputStream()
                 val buffer = ByteArray(8192)
+                var fileBytes = 0L
                 while (true) {
                     val read = zis.read(buffer)
                     if (read == -1) break
+                    fileBytes += read
+                    if (fileBytes > maxSingleFileBytes) {
+                        throw ZipSecurityException(
+                            "File '$normalized' exceeds single-file size limit (${maxSingleFileBytes / (1024 * 1024)} MB)"
+                        )
+                    }
                     totalBytes += read
                     if (totalBytes > maxTotalBytes) {
                         throw ZipSecurityException(
-                            "ZIP archive exceeds maximum uncompressed size limit ($maxTotalBytes bytes)"
+                            "ZIP archive exceeds maximum uncompressed size limit (${maxTotalBytes / (1024 * 1024)} MB)"
                         )
                     }
                     baos.write(buffer, 0, read)
@@ -106,7 +147,10 @@ object ZipArchiveImporter {
             }
         }
 
-        val commonRoot = detectSingleTopFolder(rawFiles.keys)
+        val candidateRoot = detectSingleTopFolder(rawFiles.keys)
+        // Never unwrap if the single top folder already exists as a directory in the target repo
+        // (e.g. a partial ZIP containing only `app/src/...` must NOT strip `app/`).
+        val commonRoot = candidateRoot?.takeUnless { it in existingRemoteTopFolders }
         val staged = linkedMapOf<String, StagedFile>()
 
         for ((path, bytes) in rawFiles) {
@@ -117,6 +161,10 @@ object ZipArchiveImporter {
             }
             if (finalPath.isEmpty() || shouldIgnorePath(finalPath)) {
                 ignoredCount++
+                continue
+            }
+            if (blockSensitiveFiles && isSensitiveOrBuildArtifact(finalPath)) {
+                skippedSensitive.add(finalPath)
                 continue
             }
             staged[finalPath] = StagedFile(
@@ -131,6 +179,7 @@ object ZipArchiveImporter {
             files = staged,
             unwrappedRootFolder = commonRoot,
             ignoredCount = ignoredCount,
+            skippedSensitivePaths = skippedSensitive,
         )
     }
 
@@ -192,6 +241,20 @@ object ZipArchiveImporter {
         if (segments.any { it == "__MACOSX" || it == ".git" }) return true
         val fileName = segments.lastOrNull().orEmpty()
         return fileName == ".DS_Store" || fileName == "Thumbs.db" || fileName.startsWith("._")
+    }
+
+    /**
+     * Detects common secret files, keystores, and local build directories that should not be
+     * accidentally committed from a ZIP archive.
+     */
+    fun isSensitiveOrBuildArtifact(normalizedPath: String): Boolean {
+        val segments = normalizedPath.split('/')
+        if (segments.dropLast(1).any { it in BLOCKED_DIRECTORY_SEGMENTS }) return true
+        val fileName = segments.lastOrNull().orEmpty().lowercase()
+        if (fileName in SENSITIVE_EXACT_FILENAMES) return true
+        if (fileName.startsWith(".env.")) return true
+        if (SENSITIVE_EXTENSIONS.any { fileName.endsWith(it) }) return true
+        return false
     }
 
     fun matchesExecutableRule(path: String, rules: List<String>): Boolean {

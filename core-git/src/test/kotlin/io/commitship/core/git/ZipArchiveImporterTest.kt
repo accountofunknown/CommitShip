@@ -101,6 +101,47 @@ class ZipArchiveImporterTest {
     }
 
     @Test
+    fun `does not unwrap single top folder when folder already exists in target repo`() {
+        val zip = buildZip(
+            mapOf(
+                "app/src/main/Main.kt" to "fun main() {}".toByteArray(),
+                "app/build.gradle.kts" to "plugins {}".toByteArray(),
+            )
+        )
+
+        val result = ZipArchiveImporter.importZip(
+            inputStream = ByteArrayInputStream(zip),
+            existingRemoteTopFolders = setOf("app", "core-git", "gradle"),
+        )
+        assertNull(result.unwrappedRootFolder)
+        assertEquals(setOf("app/src/main/Main.kt", "app/build.gradle.kts"), result.files.keys)
+    }
+
+    @Test
+    fun `blocks sensitive secret files and local build artifacts by default`() {
+        val zip = buildZip(
+            mapOf(
+                "CommitShip/README.md" to "# OK".toByteArray(),
+                "CommitShip/local.properties" to "sdk.dir=/tmp".toByteArray(),
+                "CommitShip/.env.production" to "API_KEY=secret".toByteArray(),
+                "CommitShip/signing/release.jks" to byteArrayOf(1, 2, 3),
+                "CommitShip/app/build/outputs/app.apk" to byteArrayOf(4, 5, 6),
+            )
+        )
+
+        val result = ZipArchiveImporter.importZip(
+            inputStream = ByteArrayInputStream(zip),
+            existingRemoteTopFolders = setOf("app", "core-git"),
+        )
+        assertEquals("CommitShip", result.unwrappedRootFolder)
+        assertEquals(setOf("README.md"), result.files.keys)
+        assertEquals(
+            setOf("local.properties", ".env.production", "signing/release.jks", "app/build/outputs/app.apk"),
+            result.skippedSensitivePaths.toSet(),
+        )
+    }
+
+    @Test
     fun `does not unwrap when archive has root files`() {
         val zip = buildZip(
             mapOf(

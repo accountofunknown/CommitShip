@@ -34,7 +34,9 @@ import io.commitship.core.github.GitHubRepo
 import io.commitship.core.github.GitHubUser
 import io.commitship.core.github.RepoTagItem
 import io.commitship.core.github.WorkflowRun
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -97,6 +99,7 @@ data class CommitShipUiState(
     // Staged files & diff
     val sourceLabel: String? = null,
     val unwrappedFolderNote: String? = null,
+    val skippedSensitivePaths: List<String> = emptyList(),
     val stagedFiles: Map<String, StagedFile> = emptyMap(),
     val excludedPaths: Set<String> = emptySet(),
     val diffResult: TreeDiffResult? = null,
@@ -122,6 +125,8 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
     private val orchestrator = AtomicCommitOrchestrator(api)
 
     private val blobCache = HashMap<String, ByteArray>()
+    private var workspaceJob: Job? = null
+    private var releasesJob: Job? = null
 
     private val _uiState = MutableStateFlow(
         CommitShipUiState(
@@ -184,6 +189,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 }
                 refreshReposInternal()
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 tokenStore.clearToken()
                 _uiState.update {
                     it.copy(
@@ -198,6 +204,8 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun signOut() {
+        workspaceJob?.cancel()
+        releasesJob?.cancel()
         tokenStore.clearToken()
         blobCache.clear()
         _uiState.update {
@@ -218,6 +226,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 _uiState.update { it.copy(currentUser = user, hasToken = true) }
                 refreshReposInternal()
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 _uiState.update {
                     it.copy(
                         reposLoading = false,
@@ -250,6 +259,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 state.copy(latestCiByRepo = state.latestCiByRepo + ciPairs.toMap())
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             _uiState.update {
                 it.copy(
                     reposLoading = false,
@@ -260,18 +270,26 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun selectRepo(repo: GitHubRepo) {
+        workspaceJob?.cancel()
+        releasesJob?.cancel()
         val defaults = prefsStore.getRepoDefaults(repo.fullName, fallbackBranch = repo.defaultBranch)
         blobCache.clear()
         _uiState.update {
             it.copy(
                 selectedRepo = repo,
+                branches = emptyList(),
                 selectedBranch = defaults.targetBranch,
-                repoDefaults = defaults,
+                baseCommitSha = null,
+                baseTreeSha = null,
+                remoteTree = emptyList(),
                 remoteTreeTruncated = false,
+                repoDefaults = defaults,
                 activeTab = AppTab.STAGE_DIFF,
                 stagedFiles = emptyMap(),
                 excludedPaths = emptySet(),
+                skippedSensitivePaths = emptyList(),
                 diffResult = null,
+                diffViewer = null,
                 sourceLabel = null,
                 unwrappedFolderNote = null,
                 commits = emptyList(),
@@ -291,6 +309,10 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update {
             it.copy(
                 selectedBranch = branchName,
+                baseCommitSha = null,
+                baseTreeSha = null,
+                remoteTree = emptyList(),
+                remoteTreeTruncated = false,
                 repoDefaults = updatedDefaults,
             )
         }
@@ -342,6 +364,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
             it.copy(
                 stagedFiles = emptyMap(),
                 excludedPaths = emptySet(),
+                skippedSensitivePaths = emptyList(),
                 diffResult = null,
                 sourceLabel = null,
                 unwrappedFolderNote = null,
@@ -352,10 +375,12 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun loadWorkspaceForCurrentRepo() {
         val repo = _uiState.value.selectedRepo ?: return
-        viewModelScope.launch {
+        workspaceJob?.cancel()
+        workspaceJob = viewModelScope.launch {
             _uiState.update { it.copy(workspaceLoading = true) }
             try {
                 val branches = api.listBranches(repo.owner.login, repo.name)
+                if (_uiState.value.selectedRepo?.fullName != repo.fullName) return@launch
                 val targetBranch = _uiState.value.selectedBranch.takeIf { current ->
                     branches.any { it.name == current }
                 } ?: repo.defaultBranch
@@ -367,6 +392,8 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 }
                 loadRemoteTreeSuspend(repo, targetBranch)
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (_uiState.value.selectedRepo?.fullName != repo.fullName) return@launch
                 _uiState.update {
                     it.copy(
                         workspaceLoading = false,
@@ -378,11 +405,14 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun loadRemoteTree(repo: GitHubRepo, branch: String) {
-        viewModelScope.launch {
+        workspaceJob?.cancel()
+        workspaceJob = viewModelScope.launch {
             _uiState.update { it.copy(workspaceLoading = true) }
             try {
                 loadRemoteTreeSuspend(repo, branch)
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (_uiState.value.selectedRepo?.fullName != repo.fullName) return@launch
                 _uiState.update {
                     it.copy(
                         workspaceLoading = false,
@@ -397,6 +427,9 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         val headSha = api.getBranchHeadSha(repo.owner.login, repo.name, branch)
         val treeSha = api.getCommitTreeSha(repo.owner.login, repo.name, headSha)
         val snapshot = api.getRecursiveTree(repo.owner.login, repo.name, treeSha)
+        if (_uiState.value.selectedRepo?.fullName != repo.fullName || _uiState.value.selectedBranch != branch) {
+            return
+        }
         _uiState.update {
             it.copy(
                 baseCommitSha = headSha,
@@ -421,9 +454,20 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
             try {
                 val fileName = resolveDisplayName(app, uri) ?: "archive.zip"
                 val rules = _uiState.value.repoDefaults.executableRules
+                val remoteTopFolders = _uiState.value.remoteTree
+                    .mapNotNull { entry ->
+                        val slash = entry.path.indexOf('/')
+                        if (slash > 0) entry.path.substring(0, slash) else null
+                    }
+                    .toSet()
+
                 val importResult = withContext(Dispatchers.IO) {
                     app.contentResolver.openInputStream(uri)?.use { stream ->
-                        ZipArchiveImporter.importZip(stream, executableRules = rules)
+                        ZipArchiveImporter.importZip(
+                            inputStream = stream,
+                            executableRules = rules,
+                            existingRemoteTopFolders = remoteTopFolders,
+                        )
                     } ?: error("Unable to open selected ZIP archive")
                 }
                 val note = buildString {
@@ -440,13 +484,27 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                     it.copy(
                         stagedFiles = importResult.files,
                         excludedPaths = emptySet(),
+                        skippedSensitivePaths = importResult.skippedSensitivePaths,
                         sourceLabel = "$fileName (${importResult.files.size} files)",
                         unwrappedFolderNote = note,
                         workspaceLoading = false,
+                        snackbarMessage = if (importResult.skippedSensitivePaths.isNotEmpty()) {
+                            "Blocked ${importResult.skippedSensitivePaths.size} sensitive/build file(s)"
+                        } else {
+                            it.snackbarMessage
+                        },
                     )
                 }
                 recomputeDiff()
+            } catch (oom: OutOfMemoryError) {
+                _uiState.update {
+                    it.copy(
+                        workspaceLoading = false,
+                        snackbarMessage = "ZIP archive is too large for device memory. Try a smaller ZIP or stage individual files.",
+                    )
+                }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 _uiState.update {
                     it.copy(
                         workspaceLoading = false,
@@ -487,6 +545,9 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                     for (entry in entries) {
                         val bytes = app.contentResolver.openInputStream(entry.uri)?.use { it.readBytes() }
                             ?: error("Cannot read ${entry.displayName}")
+                        if (bytes.size > ZipArchiveImporter.DEFAULT_MAX_SINGLE_FILE_BYTES) {
+                            error("${entry.displayName} exceeds 15 MB single-file limit")
+                        }
                         val staged = ZipArchiveImporter.stageSingleFile(
                             repoPath = entry.targetRepoPath,
                             bytes = bytes,
@@ -506,7 +567,15 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 }
                 recomputeDiff()
+            } catch (oom: OutOfMemoryError) {
+                _uiState.update {
+                    it.copy(
+                        workspaceLoading = false,
+                        snackbarMessage = "Selected file is too large for device memory.",
+                    )
+                }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 _uiState.update {
                     it.copy(
                         workspaceLoading = false,
@@ -559,6 +628,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                     it.copy(diffViewer = DiffViewerState(item = item, loading = false, result = diff))
                 }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 _uiState.update {
                     it.copy(
                         diffViewer = DiffViewerState(
@@ -649,7 +719,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                         val updatedBranches = runCatching {
                             api.listBranches(repo.owner.login, repo.name)
                         }.getOrNull()
-                        if (updatedBranches != null) {
+                        if (updatedBranches != null && _uiState.value.selectedRepo?.fullName == repo.fullName) {
                             _uiState.update { it.copy(branches = updatedBranches) }
                         }
                     }
@@ -657,6 +727,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                     refreshReleasesAndCi()
                 }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 _uiState.update {
                     it.copy(
                         commitSheet = CommitSheetState(
@@ -673,7 +744,8 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
     fun refreshReleasesAndCi() {
         val repo = _uiState.value.selectedRepo ?: return
         val branch = _uiState.value.selectedBranch
-        viewModelScope.launch {
+        releasesJob?.cancel()
+        releasesJob = viewModelScope.launch {
             _uiState.update { it.copy(releasesLoading = true) }
             try {
                 val (commits, tags, releases, runs) = withContext(Dispatchers.IO) {
@@ -683,6 +755,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                     val w = async { runCatching { api.listWorkflowRuns(repo.owner.login, repo.name) }.getOrDefault(emptyList()) }
                     Quadruple(c.await(), t.await(), r.await(), w.await())
                 }
+                if (_uiState.value.selectedRepo?.fullName != repo.fullName) return@launch
                 _uiState.update {
                     it.copy(
                         commits = commits,
@@ -694,6 +767,8 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (_uiState.value.selectedRepo?.fullName != repo.fullName) return@launch
                 _uiState.update {
                     it.copy(
                         releasesLoading = false,
@@ -751,6 +826,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 }
                 refreshReleasesAndCi()
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 _uiState.update {
                     it.copy(
                         releasesLoading = false,

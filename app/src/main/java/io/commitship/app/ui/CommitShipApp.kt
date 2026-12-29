@@ -185,6 +185,7 @@ fun CommitShipApp(
                     onPickSingleFiles = viewModel::prepareSingleFiles,
                     onConfirmSingleFiles = viewModel::confirmSingleFiles,
                     onDismissSingleFiles = viewModel::dismissPendingSingleFiles,
+                    onClearStaged = viewModel::clearStagedFiles,
                     onSyncModeChange = viewModel::updateSyncMode,
                     onToggleInclude = viewModel::toggleFileIncluded,
                     onOpenDiff = viewModel::openDiffViewer,

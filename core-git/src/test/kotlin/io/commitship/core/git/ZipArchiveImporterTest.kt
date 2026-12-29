@@ -56,6 +56,28 @@ class ZipArchiveImporterTest {
         ZipArchiveImporter.importZip(ByteArrayInputStream(zip))
     }
 
+    @Test(expected = ZipSecurityException::class)
+    fun `rejects archive exceeding maxEntries limit`() {
+        val zip = buildZip(
+            mapOf(
+                "a.txt" to "1".toByteArray(),
+                "b.txt" to "2".toByteArray(),
+                "c.txt" to "3".toByteArray(),
+            )
+        )
+        ZipArchiveImporter.importZip(ByteArrayInputStream(zip), maxEntries = 2)
+    }
+
+    @Test(expected = ZipSecurityException::class)
+    fun `rejects archive exceeding maxTotalBytes zip bomb limit`() {
+        val zip = buildZip(
+            mapOf(
+                "big.bin" to ByteArray(2048) { 0x41 },
+            )
+        )
+        ZipArchiveImporter.importZip(ByteArrayInputStream(zip), maxTotalBytes = 1024L)
+    }
+
     @Test
     fun `unwraps single top folder and strips macOS metadata`() {
         val zip = buildZip(

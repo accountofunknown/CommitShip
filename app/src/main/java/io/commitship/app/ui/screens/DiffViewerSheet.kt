@@ -31,6 +31,7 @@ import io.commitship.app.ui.theme.MonoCodeStyle
 import io.commitship.app.ui.theme.MonoPathStyle
 import io.commitship.core.git.DiffLineKind
 import io.commitship.core.git.UnifiedDiffResult
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -108,8 +109,7 @@ fun DiffViewerSheet(
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 460.dp)
-                                .horizontalScroll(horizontalScroll),
+                                .heightIn(max = 460.dp),
                         ) {
                             items(textDiff.lines) { line ->
                                 val (bg, fg, prefix) = when (line.kind) {
@@ -130,11 +130,13 @@ fun DiffViewerSheet(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .background(bg)
+                                        .horizontalScroll(horizontalScroll)
                                         .padding(horizontal = 6.dp, vertical = 1.dp),
                                 ) {
                                     val lineNo = when (line.kind) {
-                                        DiffLineKind.HUNK_HEADER -> "    "
+                                        DiffLineKind.HUNK_HEADER -> "         "
                                         else -> String.format(
+                                            Locale.US,
                                             "%4s %4s",
                                             line.oldLineNumber?.toString().orEmpty(),
                                             line.newLineNumber?.toString().orEmpty(),
@@ -144,12 +146,14 @@ fun DiffViewerSheet(
                                         text = lineNo,
                                         style = MonoCodeStyle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        softWrap = false,
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(
                                         text = "$prefix${line.text}",
                                         style = MonoCodeStyle,
                                         color = fg,
+                                        softWrap = false,
                                     )
                                 }
                             }

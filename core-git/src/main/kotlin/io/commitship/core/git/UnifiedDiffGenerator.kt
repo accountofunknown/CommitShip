@@ -32,12 +32,12 @@ sealed class UnifiedDiffResult {
 }
 
 /**
- * Generates color-codable unified line diffs on-device using LCS with bounded memory
- * and automatic binary-file detection.
+ * Generates color-codable unified line diffs on-device using prefix/suffix trimming + LCS
+ * to keep heap usage tiny on mobile devices, with automatic binary-file detection.
  */
 object UnifiedDiffGenerator {
 
-    private const val MAX_DIFF_LINES = 2500
+    private const val MAX_CORE_DIFF_LINES = 900
 
     fun isBinary(bytes: ByteArray): Boolean {
         val sampleSize = min(bytes.size, 8192)
@@ -65,30 +65,92 @@ object UnifiedDiffGenerator {
             return UnifiedDiffResult.Binary(oldData.size, newData.size)
         }
 
-        val oldText = oldData.toString(Charsets.UTF_8)
-        val newText = newData.toString(Charsets.UTF_8)
+        val oldLines = splitLines(oldData.toString(Charsets.UTF_8))
+        val newLines = splitLines(newData.toString(Charsets.UTF_8))
 
-        val oldLines = splitLines(oldText)
-        val newLines = splitLines(newText)
-
-        if (oldLines.size > MAX_DIFF_LINES || newLines.size > MAX_DIFF_LINES) {
-            val previewOld = oldLines.take(300)
-            val previewNew = newLines.take(300)
-            return buildDiff(previewOld, previewNew, contextLines, truncated = true)
+        // Trim identical prefix & suffix so large files with localized edits use near-zero memory
+        var prefix = 0
+        val minLen = min(oldLines.size, newLines.size)
+        while (prefix < minLen && oldLines[prefix] == newLines[prefix]) {
+            prefix++
         }
 
-        return buildDiff(oldLines, newLines, contextLines, truncated = false)
+        var suffix = 0
+        val maxSuffix = min(oldLines.size - prefix, newLines.size - prefix)
+        while (
+            suffix < maxSuffix &&
+            oldLines[oldLines.size - 1 - suffix] == newLines[newLines.size - 1 - suffix]
+        ) {
+            suffix++
+        }
+
+        val oldCoreEnd = oldLines.size - suffix
+        val newCoreEnd = newLines.size - suffix
+        if (prefix == oldCoreEnd && prefix == newCoreEnd) {
+            return UnifiedDiffResult.Text(lines = emptyList(), additions = 0, deletions = 0)
+        }
+
+        val oldCoreLen = oldCoreEnd - prefix
+        val newCoreLen = newCoreEnd - prefix
+
+        val truncated = oldCoreLen > MAX_CORE_DIFF_LINES || newCoreLen > MAX_CORE_DIFF_LINES
+        val coreOps = if (truncated) {
+            buildTruncatedCoreOps(
+                oldCore = oldLines.subList(prefix, min(oldCoreEnd, prefix + 250)),
+                newCore = newLines.subList(prefix, min(newCoreEnd, prefix + 250)),
+                oldOffset = prefix,
+                newOffset = prefix,
+            )
+        } else {
+            computeLcsOps(
+                oldLines = oldLines.subList(prefix, oldCoreEnd),
+                newLines = newLines.subList(prefix, newCoreEnd),
+                oldOffset = prefix,
+                newOffset = prefix,
+            )
+        }
+
+        // Re-attach bounded leading/trailing context lines around the changed core
+        val leadContextStart = max(0, prefix - contextLines)
+        val trailContextEnd = min(oldLines.size, oldCoreEnd + contextLines)
+
+        val fullOps = ArrayList<DiffLine>(
+            (prefix - leadContextStart) + coreOps.size + (trailContextEnd - oldCoreEnd)
+        )
+        for (idx in leadContextStart until prefix) {
+            fullOps.add(DiffLine(DiffLineKind.CONTEXT, oldLines[idx], idx + 1, idx + 1))
+        }
+        fullOps.addAll(coreOps)
+        for (i in 0 until (trailContextEnd - oldCoreEnd)) {
+            val oldIdx = oldCoreEnd + i
+            val newIdx = newCoreEnd + i
+            fullOps.add(DiffLine(DiffLineKind.CONTEXT, oldLines[oldIdx], oldIdx + 1, newIdx + 1))
+        }
+
+        return formatHunks(fullOps, contextLines, truncated)
     }
 
-    private fun buildDiff(
-        oldLines: List<String>,
-        newLines: List<String>,
+    private fun buildTruncatedCoreOps(
+        oldCore: List<String>,
+        newCore: List<String>,
+        oldOffset: Int,
+        newOffset: Int,
+    ): List<DiffLine> {
+        val ops = ArrayList<DiffLine>(oldCore.size + newCore.size)
+        oldCore.forEachIndexed { idx, line ->
+            ops.add(DiffLine(DiffLineKind.REMOVED, line, oldOffset + idx + 1, null))
+        }
+        newCore.forEachIndexed { idx, line ->
+            ops.add(DiffLine(DiffLineKind.ADDED, line, null, newOffset + idx + 1))
+        }
+        return ops
+    }
+
+    private fun formatHunks(
+        ops: List<DiffLine>,
         contextLines: Int,
         truncated: Boolean,
     ): UnifiedDiffResult.Text {
-        val ops = computeLcsOps(oldLines, newLines)
-
-        // Identify indices of changed ops
         val changeIndices = ops.indices.filter { ops[it].kind != DiffLineKind.CONTEXT }
         if (changeIndices.isEmpty()) {
             return UnifiedDiffResult.Text(
@@ -99,7 +161,6 @@ object UnifiedDiffGenerator {
             )
         }
 
-        // Group into hunks with contextLines padding
         val ranges = mutableListOf<IntRange>()
         for (idx in changeIndices) {
             val start = max(0, idx - contextLines)
@@ -144,7 +205,12 @@ object UnifiedDiffGenerator {
         )
     }
 
-    private fun computeLcsOps(oldLines: List<String>, newLines: List<String>): List<DiffLine> {
+    private fun computeLcsOps(
+        oldLines: List<String>,
+        newLines: List<String>,
+        oldOffset: Int,
+        newOffset: Int,
+    ): List<DiffLine> {
         val m = oldLines.size
         val n = newLines.size
         val dp = Array(m + 1) { IntArray(n + 1) }
@@ -164,23 +230,23 @@ object UnifiedDiffGenerator {
         var j = 0
         while (i < m && j < n) {
             if (oldLines[i] == newLines[j]) {
-                ops.add(DiffLine(DiffLineKind.CONTEXT, oldLines[i], i + 1, j + 1))
+                ops.add(DiffLine(DiffLineKind.CONTEXT, oldLines[i], oldOffset + i + 1, newOffset + j + 1))
                 i++
                 j++
             } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-                ops.add(DiffLine(DiffLineKind.REMOVED, oldLines[i], i + 1, null))
+                ops.add(DiffLine(DiffLineKind.REMOVED, oldLines[i], oldOffset + i + 1, null))
                 i++
             } else {
-                ops.add(DiffLine(DiffLineKind.ADDED, newLines[j], null, j + 1))
+                ops.add(DiffLine(DiffLineKind.ADDED, newLines[j], null, newOffset + j + 1))
                 j++
             }
         }
         while (i < m) {
-            ops.add(DiffLine(DiffLineKind.REMOVED, oldLines[i], i + 1, null))
+            ops.add(DiffLine(DiffLineKind.REMOVED, oldLines[i], oldOffset + i + 1, null))
             i++
         }
         while (j < n) {
-            ops.add(DiffLine(DiffLineKind.ADDED, newLines[j], null, j + 1))
+            ops.add(DiffLine(DiffLineKind.ADDED, newLines[j], null, newOffset + j + 1))
             j++
         }
         return ops

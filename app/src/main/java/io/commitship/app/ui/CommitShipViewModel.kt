@@ -91,12 +91,14 @@ data class CommitShipUiState(
     val baseCommitSha: String? = null,
     val baseTreeSha: String? = null,
     val remoteTree: List<RemoteTreeEntry> = emptyList(),
+    val remoteTreeTruncated: Boolean = false,
     val workspaceLoading: Boolean = false,
     val repoDefaults: RepoDefaults = RepoDefaults(),
     // Staged files & diff
     val sourceLabel: String? = null,
     val unwrappedFolderNote: String? = null,
     val stagedFiles: Map<String, StagedFile> = emptyMap(),
+    val excludedPaths: Set<String> = emptySet(),
     val diffResult: TreeDiffResult? = null,
     val pendingSingleFiles: List<PendingSingleFile> = emptyList(),
     val diffViewer: DiffViewerState? = null,
@@ -108,7 +110,6 @@ data class CommitShipUiState(
     val releases: List<GitHubRelease> = emptyList(),
     val workflowRuns: List<WorkflowRun> = emptyList(),
     val releasesLoading: Boolean = false,
-    val releaseActionMessage: String? = null,
     // Global banner
     val snackbarMessage: String? = null,
 )
@@ -230,7 +231,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
     private suspend fun refreshReposInternal() {
         _uiState.update { it.copy(reposLoading = true) }
         try {
-            val repos = api.listRepos(page = 1, perPage = 50)
+            val repos = api.listRepos(page = 1, perPage = 100)
             _uiState.update { it.copy(repos = repos, reposLoading = false) }
 
             // Fetch latest CI status dot for top 10 recently updated repos in parallel
@@ -266,8 +267,10 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 selectedRepo = repo,
                 selectedBranch = defaults.targetBranch,
                 repoDefaults = defaults,
+                remoteTreeTruncated = false,
                 activeTab = AppTab.STAGE_DIFF,
                 stagedFiles = emptyMap(),
+                excludedPaths = emptySet(),
                 diffResult = null,
                 sourceLabel = null,
                 unwrappedFolderNote = null,
@@ -296,6 +299,12 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
 
     fun updateSyncMode(mode: SyncMode) {
         val repo = _uiState.value.selectedRepo ?: return
+        if (_uiState.value.remoteTreeTruncated && mode == SyncMode.SYNC_AND_PRUNE) {
+            _uiState.update {
+                it.copy(snackbarMessage = "Sync + Prune is disabled while remote tree is truncated")
+            }
+            return
+        }
         val updated = _uiState.value.repoDefaults.copy(syncModeName = mode.name)
         prefsStore.saveRepoDefaults(repo.fullName, updated)
         _uiState.update { it.copy(repoDefaults = updated) }
@@ -326,6 +335,19 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
     fun refreshRemoteTree() {
         val repo = _uiState.value.selectedRepo ?: return
         loadRemoteTree(repo, _uiState.value.selectedBranch)
+    }
+
+    fun clearStagedFiles() {
+        _uiState.update {
+            it.copy(
+                stagedFiles = emptyMap(),
+                excludedPaths = emptySet(),
+                diffResult = null,
+                sourceLabel = null,
+                unwrappedFolderNote = null,
+                snackbarMessage = "Cleared staged files",
+            )
+        }
     }
 
     private fun loadWorkspaceForCurrentRepo() {
@@ -374,13 +396,19 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
     private suspend fun loadRemoteTreeSuspend(repo: GitHubRepo, branch: String) {
         val headSha = api.getBranchHeadSha(repo.owner.login, repo.name, branch)
         val treeSha = api.getCommitTreeSha(repo.owner.login, repo.name, headSha)
-        val entries = api.getRecursiveTree(repo.owner.login, repo.name, treeSha)
+        val snapshot = api.getRecursiveTree(repo.owner.login, repo.name, treeSha)
         _uiState.update {
             it.copy(
                 baseCommitSha = headSha,
                 baseTreeSha = treeSha,
-                remoteTree = entries,
+                remoteTree = snapshot.entries,
+                remoteTreeTruncated = snapshot.truncated,
                 workspaceLoading = false,
+                snackbarMessage = if (snapshot.truncated) {
+                    "Remote tree truncated by GitHub; Sync + Prune disabled for safety"
+                } else {
+                    it.snackbarMessage
+                },
             )
         }
         recomputeDiff()
@@ -411,6 +439,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 _uiState.update {
                     it.copy(
                         stagedFiles = importResult.files,
+                        excludedPaths = emptySet(),
                         sourceLabel = "$fileName (${importResult.files.size} files)",
                         unwrappedFolderNote = note,
                         workspaceLoading = false,
@@ -490,14 +519,26 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
 
     fun toggleFileIncluded(path: String) {
         val current = _uiState.value.diffResult ?: return
+        val updatedExcluded = _uiState.value.excludedPaths.toMutableSet()
         val updatedItems = current.items.map { item ->
             if (item.path == path && item.changeType != ChangeType.UNCHANGED) {
-                item.copy(included = !item.included)
+                val nowIncluded = !item.included
+                if (nowIncluded) {
+                    updatedExcluded.remove(path)
+                } else {
+                    updatedExcluded.add(path)
+                }
+                item.copy(included = nowIncluded)
             } else {
                 item
             }
         }
-        _uiState.update { it.copy(diffResult = current.copy(items = updatedItems)) }
+        _uiState.update {
+            it.copy(
+                excludedPaths = updatedExcluded,
+                diffResult = current.copy(items = updatedItems),
+            )
+        }
     }
 
     fun openDiffViewer(item: FileDiffItem) {
@@ -604,6 +645,14 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 }
                 if (outcome is AtomicCommitOutcome.Success) {
+                    if (createNewBranch) {
+                        val updatedBranches = runCatching {
+                            api.listBranches(repo.owner.login, repo.name)
+                        }.getOrNull()
+                        if (updatedBranches != null) {
+                            _uiState.update { it.copy(branches = updatedBranches) }
+                        }
+                    }
                     loadRemoteTree(repo, state.selectedBranch)
                     refreshReleasesAndCi()
                 }
@@ -718,18 +767,37 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
             _uiState.update { it.copy(diffResult = null) }
             return
         }
+        val effectiveSyncMode = if (state.remoteTreeTruncated) {
+            SyncMode.UPDATE_ONLY
+        } else {
+            state.repoDefaults.syncMode
+        }
         val options = DiffOptions(
-            syncMode = state.repoDefaults.syncMode,
+            syncMode = effectiveSyncMode,
             managedFolders = state.repoDefaults.managedFolders,
             protectedPaths = state.repoDefaults.protectedPaths,
             executableRules = state.repoDefaults.executableRules,
         )
-        val result = TreeDiffEngine.computeDiff(
+        val rawResult = TreeDiffEngine.computeDiff(
             localFiles = state.stagedFiles,
             remoteEntries = state.remoteTree,
             options = options,
         )
-        _uiState.update { it.copy(diffResult = result) }
+        val activePaths = rawResult.items.map { it.path }.toSet()
+        val preservedExcluded = state.excludedPaths.intersect(activePaths)
+        val mergedItems = rawResult.items.map { item ->
+            if (item.changeType == ChangeType.UNCHANGED) {
+                item
+            } else {
+                item.copy(included = item.path !in preservedExcluded)
+            }
+        }
+        _uiState.update {
+            it.copy(
+                excludedPaths = preservedExcluded,
+                diffResult = rawResult.copy(items = mergedItems),
+            )
+        }
     }
 
     private fun resolveDisplayName(context: Context, uri: Uri): String? {

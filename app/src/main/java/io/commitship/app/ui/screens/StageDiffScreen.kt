@@ -20,11 +20,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountTree
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -65,6 +67,7 @@ import io.commitship.app.ui.theme.MonoPathStyle
 import io.commitship.core.git.ChangeType
 import io.commitship.core.git.FileDiffItem
 import io.commitship.core.git.SyncMode
+import java.util.Locale
 
 @Composable
 fun StageDiffScreen(
@@ -75,6 +78,7 @@ fun StageDiffScreen(
     onPickSingleFiles: (List<Uri>) -> Unit,
     onConfirmSingleFiles: (List<PendingSingleFile>) -> Unit,
     onDismissSingleFiles: () -> Unit,
+    onClearStaged: () -> Unit,
     onSyncModeChange: (SyncMode) -> Unit,
     onToggleInclude: (String) -> Unit,
     onOpenDiff: (FileDiffItem) -> Unit,
@@ -179,6 +183,35 @@ fun StageDiffScreen(
                 }
             }
 
+            if (uiState.remoteTreeTruncated) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                        ),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = "Truncated tree warning",
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                            Text(
+                                text = "GitHub truncated this repository's recursive tree. Sync + Prune is disabled to protect untracked remote files.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
+                    }
+                }
+            }
+
             // Source picker card (SAF - zero storage permissions)
             item {
                 Card(
@@ -186,10 +219,30 @@ fun StageDiffScreen(
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
-                        Text(
-                            text = uiState.sourceLabel ?: "Import local changes (SAF)",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = uiState.sourceLabel ?: "Import local changes (SAF)",
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (uiState.stagedFiles.isNotEmpty()) {
+                                TextButton(onClick = onClearStaged) {
+                                    Icon(
+                                        Icons.Default.Clear,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Clear")
+                                }
+                            }
+                        }
                         uiState.unwrappedFolderNote?.let { note ->
                             Spacer(Modifier.height(2.dp))
                             Text(
@@ -228,6 +281,11 @@ fun StageDiffScreen(
 
             // Sync Mode segmented toggle
             item {
+                val effectiveSyncMode = if (uiState.remoteTreeTruncated) {
+                    SyncMode.UPDATE_ONLY
+                } else {
+                    uiState.repoDefaults.syncMode
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -243,21 +301,22 @@ fun StageDiffScreen(
                     }
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         SegmentedButton(
-                            selected = uiState.repoDefaults.syncMode == SyncMode.UPDATE_ONLY,
+                            selected = effectiveSyncMode == SyncMode.UPDATE_ONLY,
                             onClick = { onSyncModeChange(SyncMode.UPDATE_ONLY) },
                             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                         ) {
                             Text("Update Only")
                         }
                         SegmentedButton(
-                            selected = uiState.repoDefaults.syncMode == SyncMode.SYNC_AND_PRUNE,
+                            selected = effectiveSyncMode == SyncMode.SYNC_AND_PRUNE,
                             onClick = { onSyncModeChange(SyncMode.SYNC_AND_PRUNE) },
+                            enabled = !uiState.remoteTreeTruncated,
                             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                         ) {
                             Text("Sync + Prune")
                         }
                     }
-                    if (uiState.repoDefaults.syncMode == SyncMode.SYNC_AND_PRUNE) {
+                    if (effectiveSyncMode == SyncMode.SYNC_AND_PRUNE) {
                         Text(
                             text = "Managed: ${uiState.repoDefaults.managedFolders.joinToString(", ").ifEmpty { "All" }} · Protected: ${uiState.repoDefaults.protectedPaths.joinToString(", ")}",
                             style = MonoCodeStyle,
@@ -502,8 +561,8 @@ private fun formatDelta(delta: Long): String {
     val abs = kotlin.math.abs(delta)
     val sign = if (delta > 0) "+" else if (delta < 0) "-" else ""
     return when {
-        abs >= 1024 * 1024 -> String.format("%s%.1f MB", sign, abs / (1024.0 * 1024.0))
-        abs >= 1024 -> String.format("%s%.1f KB", sign, abs / 1024.0)
+        abs >= 1024 * 1024 -> String.format(Locale.US, "%s%.1f MB", sign, abs / (1024.0 * 1024.0))
+        abs >= 1024 -> String.format(Locale.US, "%s%.1f KB", sign, abs / 1024.0)
         else -> "$sign$abs B"
     }
 }

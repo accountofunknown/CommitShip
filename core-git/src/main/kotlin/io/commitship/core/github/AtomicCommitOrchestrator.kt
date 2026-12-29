@@ -4,6 +4,13 @@ import io.commitship.core.git.ChangeType
 import io.commitship.core.git.ConflictCheckResult
 import io.commitship.core.git.ConflictGuard
 import io.commitship.core.git.FileDiffItem
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 sealed class CommitStage {
     data object CheckingHead : CommitStage()
@@ -45,11 +52,12 @@ sealed class AtomicCommitOutcome {
 
 /**
  * Executes a single atomic commit through the GitHub Git Data API:
- * Conflict Guard -> POST /git/blobs (changed/added only) -> POST /git/trees -> POST /git/commits
- * -> PATCH /git/refs/heads/{branch} (or create new branch + optional Pull Request).
+ * Conflict Guard -> Bounded parallel POST /git/blobs (changed/added only) -> POST /git/trees
+ * -> POST /git/commits -> PATCH /git/refs/heads/{branch} (or new branch + optional PR).
  */
 class AtomicCommitOrchestrator(
     private val gateway: GitHubDataGateway,
+    private val maxConcurrentBlobUploads: Int = 4,
 ) {
 
     suspend fun commitAndPush(
@@ -76,20 +84,32 @@ class AtomicCommitOrchestrator(
             ConflictCheckResult.Safe -> Unit
         }
 
-        // 2. Upload only ADDED and MODIFIED blobs (MODE_CHANGED reuses existing remote SHA!)
+        // 2. Upload only ADDED and MODIFIED blobs with bounded concurrency (MODE_CHANGED reuses remote SHA)
         val itemsNeedingUpload = actionable.filter {
             it.changeType == ChangeType.ADDED || it.changeType == ChangeType.MODIFIED
         }
-        val uploadedShas = HashMap<String, String>(itemsNeedingUpload.size)
-        onStage(CommitStage.UploadingBlobs(completed = 0, total = itemsNeedingUpload.size))
+        val uploadedShas = ConcurrentHashMap<String, String>(itemsNeedingUpload.size)
+        val completedCount = AtomicInteger(0)
+        val totalUploads = itemsNeedingUpload.size
+        onStage(CommitStage.UploadingBlobs(completed = 0, total = totalUploads))
 
-        itemsNeedingUpload.forEachIndexed { index, item ->
-            val local = requireNotNull(item.localFile) {
-                "Missing local content for ${item.path}"
+        if (itemsNeedingUpload.isNotEmpty()) {
+            val semaphore = Semaphore(maxConcurrentBlobUploads.coerceAtLeast(1))
+            coroutineScope {
+                itemsNeedingUpload.map { item ->
+                    async {
+                        semaphore.withPermit {
+                            val local = requireNotNull(item.localFile) {
+                                "Missing local content for ${item.path}"
+                            }
+                            val blobSha = gateway.createBlob(request.owner, request.repo, local.content)
+                            uploadedShas[item.path] = blobSha
+                            val done = completedCount.incrementAndGet()
+                            onStage(CommitStage.UploadingBlobs(completed = done, total = totalUploads))
+                        }
+                    }
+                }.awaitAll()
             }
-            val blobSha = gateway.createBlob(request.owner, request.repo, local.content)
-            uploadedShas[item.path] = blobSha
-            onStage(CommitStage.UploadingBlobs(completed = index + 1, total = itemsNeedingUpload.size))
         }
 
         // 3. Build new tree entries referencing base_tree

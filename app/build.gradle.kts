@@ -10,7 +10,7 @@ kotlin {
 
 android {
     namespace = "io.commitship.app"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "io.commitship.app"

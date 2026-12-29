@@ -22,10 +22,15 @@ class GitHubApiException(
     override val message: String,
 ) : IOException("GitHub API error ($statusCode): $message")
 
+data class RemoteTreeSnapshot(
+    val entries: List<RemoteTreeEntry>,
+    val truncated: Boolean,
+)
+
 interface GitHubDataGateway {
     suspend fun getBranchHeadSha(owner: String, repo: String, branch: String): String
     suspend fun getCommitTreeSha(owner: String, repo: String, commitSha: String): String
-    suspend fun getRecursiveTree(owner: String, repo: String, treeSha: String): List<RemoteTreeEntry>
+    suspend fun getRecursiveTree(owner: String, repo: String, treeSha: String): RemoteTreeSnapshot
     suspend fun getBlobContent(owner: String, repo: String, blobSha: String): ByteArray
     suspend fun createBlob(owner: String, repo: String, content: ByteArray): String
     suspend fun createTree(
@@ -76,11 +81,7 @@ class GitHubApiClient(
     private val client: OkHttpClient = httpClient.newBuilder()
         .addInterceptor { chain ->
             val req = chain.request()
-            if (req.url.scheme != "https" || req.url.host != ALLOWED_HOST) {
-                throw SecurityException(
-                    "Blocked network request outside $ALLOWED_HOST over HTTPS: ${req.url.scheme}://${req.url.host}"
-                )
-            }
+            validateAllowedEndpoint(req.url.scheme, req.url.host)
             val token = tokenProvider()?.trim().orEmpty()
             val builder = req.newBuilder()
                 .header("Accept", "application/vnd.github+json")
@@ -103,7 +104,7 @@ class GitHubApiClient(
     suspend fun getAuthenticatedUser(): GitHubUser =
         getJson("$BASE_URL/user")
 
-    suspend fun listRepos(page: Int = 1, perPage: Int = 50): List<GitHubRepo> =
+    suspend fun listRepos(page: Int = 1, perPage: Int = 100): List<GitHubRepo> =
         getJson("$BASE_URL/user/repos?sort=updated&direction=desc&affiliation=owner,collaborator,organization_member&per_page=$perPage&page=$page")
 
     suspend fun listBranches(owner: String, repo: String, perPage: Int = 100): List<GitHubBranch> =
@@ -127,19 +128,22 @@ class GitHubApiClient(
         owner: String,
         repo: String,
         treeSha: String,
-    ): List<RemoteTreeEntry> {
+    ): RemoteTreeSnapshot {
         val response = getJson<GitTreeResponse>(
             "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/trees/${enc(treeSha)}?recursive=1"
         )
-        return response.tree.map {
-            RemoteTreeEntry(
-                path = it.path,
-                mode = it.mode,
-                type = it.type,
-                sha = it.sha,
-                size = it.size,
-            )
-        }
+        return RemoteTreeSnapshot(
+            entries = response.tree.map {
+                RemoteTreeEntry(
+                    path = it.path,
+                    mode = it.mode,
+                    type = it.type,
+                    sha = it.sha,
+                    size = it.size,
+                )
+            },
+            truncated = response.truncated,
+        )
     }
 
     override suspend fun getBlobContent(owner: String, repo: String, blobSha: String): ByteArray {
@@ -236,6 +240,11 @@ class GitHubApiClient(
     suspend fun listTags(owner: String, repo: String, perPage: Int = 30): List<RepoTagItem> =
         getJson("$BASE_URL/repos/${enc(owner)}/${enc(repo)}/tags?per_page=$perPage")
 
+    /**
+     * Creates an annotated Git tag object and refs/tags/<tagName>. If GitHub rejects annotated
+     * tagger metadata (e.g. 422 on accounts with private email), falls back cleanly to a
+     * lightweight tag ref pointing directly to [targetCommitSha].
+     */
     suspend fun createAnnotatedTagAndRef(
         owner: String,
         repo: String,
@@ -243,19 +252,24 @@ class GitHubApiClient(
         message: String,
         targetCommitSha: String,
     ): String {
-        val tagObj = postJson<CreateTagObjectRequest, CreateTagObjectResponse>(
-            url = "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/tags",
-            payload = CreateTagObjectRequest(
-                tag = tagName,
-                message = message.ifBlank { tagName },
-                objectSha = targetCommitSha,
-            ),
-        )
+        val tagTargetSha = try {
+            postJson<CreateTagObjectRequest, CreateTagObjectResponse>(
+                url = "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/tags",
+                payload = CreateTagObjectRequest(
+                    tag = tagName,
+                    message = message.ifBlank { tagName },
+                    objectSha = targetCommitSha,
+                ),
+            ).sha
+        } catch (e: GitHubApiException) {
+            if (e.statusCode == 422) targetCommitSha else throw e
+        }
+
         postJson<CreateRefRequest, GitRefResponse>(
             url = "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/refs",
-            payload = CreateRefRequest(ref = "refs/tags/$tagName", sha = tagObj.sha),
+            payload = CreateRefRequest(ref = "refs/tags/$tagName", sha = tagTargetSha),
         )
-        return tagObj.sha
+        return tagTargetSha
     }
 
     suspend fun listReleases(owner: String, repo: String, perPage: Int = 20): List<GitHubRelease> =
@@ -323,6 +337,14 @@ class GitHubApiClient(
         private const val API_VERSION = "2022-11-28"
         private const val USER_AGENT = "CommitShip-Android/1.0.0"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        fun validateAllowedEndpoint(scheme: String, host: String) {
+            if (!scheme.equals("https", ignoreCase = true) || !host.equals(ALLOWED_HOST, ignoreCase = true)) {
+                throw SecurityException(
+                    "Blocked network request outside $ALLOWED_HOST over HTTPS: $scheme://$host"
+                )
+            }
+        }
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS))

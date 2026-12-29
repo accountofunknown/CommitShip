@@ -157,6 +157,58 @@ object StagingStateReducer {
         return recomputeDiff(updated)
     }
 
+
+    /**
+     * Stages a file deletion while preserving its original remote base SHA in `stagedBaseShas`
+     * so stale-edit protection still catches remote modifications after a refresh.
+     */
+    fun applyFileDeletion(
+        state: CommitShipUiState,
+        path: String,
+    ): CommitShipUiState {
+        val remoteEntry = state.remoteTree.firstOrNull { it.path == path && it.type == "blob" }
+        if (remoteEntry == null) {
+            return recomputeDiff(
+                state.copy(
+                    stagedFiles = state.stagedFiles - path,
+                    stagedBaseShas = state.stagedBaseShas - path,
+                    stalePaths = state.stalePaths - path,
+                    excludedPaths = state.excludedPaths - path,
+                    secretContentFindings = state.secretContentFindings - path,
+                    editorSession = if (state.editorSession?.path == path) null else state.editorSession,
+                    snackbarMessage = "Removed $path from staging",
+                )
+            )
+        }
+
+        val baseShaForPath: String? = when {
+            state.stagedBaseShas.containsKey(path) -> state.stagedBaseShas[path]
+            state.editorSession?.path == path -> state.editorSession.openedBaseSha
+            else -> remoteEntry.sha
+        }
+        val mergedBaseShas = state.stagedBaseShas + (path to baseShaForPath)
+        val detectedStale = StaleEditDetector.detectStalePaths(mergedBaseShas, state.remoteTree)
+        val isPathStale = path in detectedStale
+        val updatedExcluded = if (isPathStale) state.excludedPaths + path else state.excludedPaths
+
+        return recomputeDiff(
+            state.copy(
+                stagedFiles = state.stagedFiles - path,
+                stagedBaseShas = mergedBaseShas,
+                stalePaths = detectedStale,
+                excludedPaths = updatedExcluded,
+                secretContentFindings = state.secretContentFindings - path,
+                explicitDeletions = state.explicitDeletions + path,
+                editorSession = if (state.editorSession?.path == path) null else state.editorSession,
+                snackbarMessage = if (isPathStale) {
+                    "Staged deletion of $path, but remote changed since you opened it — unchecked for review"
+                } else {
+                    "Staged deletion of $path"
+                },
+            )
+        )
+    }
+
     /**
      * Cleans up ONLY the files that were actually included in a successful commit push.
      * Any unpushed (excluded) staged files remain staged WITH their original `stagedBaseShas`

@@ -96,4 +96,17 @@ class GitIgnoreAndSecretScannerTest {
         assertEquals("Private key PEM block", findings["app/src/Config.kt"])
         assertEquals("GitHub Personal Access Token", findings["app/src/Client.kt"])
     }
+
+    @Test
+    fun `SecretContentScanner detects secrets beyond 512 KB offset in large text files`() {
+        val padding = "a".repeat(600 * 1024)
+        val ghpToken = "ghp_" + "Z".repeat(36)
+        val largeFile = ZipArchiveImporter.stageSingleFile(
+            "data/large_bundle.js",
+            "$padding\nconst token = \"$ghpToken\";\n".toByteArray(),
+        )
+
+        val finding = SecretContentScanner.scanFile(largeFile)
+        assertEquals("GitHub Personal Access Token", finding)
+    }
 }

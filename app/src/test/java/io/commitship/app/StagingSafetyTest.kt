@@ -217,4 +217,32 @@ class StagingSafetyTest {
         val diffItem = afterSave.diffResult!!.items.first { it.path == "app/src/Api.kt" }
         assertFalse(diffItem.included)
     }
+
+    @Test
+    fun `explicit deletion preserves base SHA and flags stale if remote file changes on refresh`() {
+        val shaV1 = GitBlobHasher.sha1("original-content".toByteArray())
+        val shaV2 = GitBlobHasher.sha1("teammate-updated-content".toByteArray())
+        val initial = CommitShipUiState(
+            remoteTree = listOf(RemoteTreeEntry("docs/notes.md", "100644", "blob", shaV1, 16)),
+        )
+
+        val afterDelete = StagingStateReducer.applyFileDeletion(initial, "docs/notes.md")
+        assertTrue("docs/notes.md" in afterDelete.explicitDeletions)
+        assertEquals(shaV1, afterDelete.stagedBaseShas["docs/notes.md"])
+        assertTrue(afterDelete.diffResult!!.items.first { it.path == "docs/notes.md" }.included)
+
+        // Remote file changes while deletion is staged — stale detector must catch it
+        val refreshedRemote = listOf(RemoteTreeEntry("docs/notes.md", "100644", "blob", shaV2, 24))
+        val detectedStale = StaleEditDetector.detectStalePaths(afterDelete.stagedBaseShas, refreshedRemote)
+        assertEquals(setOf("docs/notes.md"), detectedStale)
+
+        val afterRefresh = StagingStateReducer.recomputeDiff(
+            afterDelete.copy(
+                remoteTree = refreshedRemote,
+                stalePaths = detectedStale,
+                excludedPaths = afterDelete.excludedPaths + detectedStale,
+            )
+        )
+        assertFalse(afterRefresh.diffResult!!.items.first { it.path == "docs/notes.md" }.included)
+    }
 }

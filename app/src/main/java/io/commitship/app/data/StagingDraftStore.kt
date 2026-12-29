@@ -51,11 +51,13 @@ data class RestoredStagingDraft(
 
 /**
  * Persists staged files, base SHAs, exclusions, and unsaved editor drafts in app-private storage
- * so work survives Android background process death.
+ * so work survives Android background process death. All disk operations are serialized and
+ * written via staging temp files to avoid partial/corrupted drafts.
  */
 class StagingDraftStore(context: Context) {
 
     private val rootDir = File(context.applicationContext.filesDir, "commitship_drafts")
+    private val ioLock = Any()
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -73,26 +75,31 @@ class StagingDraftStore(context: Context) {
         explicitDeletions: Set<String>,
         excludedPaths: Set<String>,
         openEditorTabs: List<String>,
-    ) {
+    ) = synchronized(ioLock) {
         runCatching {
             val dir = workspaceDir(repoFullName, branch)
             if (stagedFiles.isEmpty() && explicitDeletions.isEmpty()) {
                 File(dir, MANIFEST_FILE).delete()
                 File(dir, BLOBS_DIR).deleteRecursively()
-                return
+                return@runCatching
             }
             val totalBytes = stagedFiles.values.sumOf { it.sizeBytes.toLong() }
             if (totalBytes > MAX_PERSISTED_BYTES) {
-                return
+                // Remove any older smaller draft so a stale snapshot is never restored later
+                File(dir, MANIFEST_FILE).delete()
+                File(dir, BLOBS_DIR).deleteRecursively()
+                return@runCatching
             }
-            val blobsDir = File(dir, BLOBS_DIR).apply {
+
+            dir.mkdirs()
+            val tempBlobsDir = File(dir, "${BLOBS_DIR}.tmp").apply {
                 deleteRecursively()
                 mkdirs()
             }
             val entries = mutableListOf<PersistedFileEntry>()
             stagedFiles.values.forEachIndexed { idx, file ->
                 val storageName = "blob_${idx}.bin"
-                File(blobsDir, storageName).writeBytes(file.content)
+                File(tempBlobsDir, storageName).writeBytes(file.content)
                 entries.add(
                     PersistedFileEntry(
                         path = file.path,
@@ -113,16 +120,28 @@ class StagingDraftStore(context: Context) {
                 openEditorTabs = openEditorTabs,
                 files = entries,
             )
-            dir.mkdirs()
-            File(dir, MANIFEST_FILE).writeText(json.encodeToString(manifest), Charsets.UTF_8)
+            val tempManifest = File(dir, "${MANIFEST_FILE}.tmp")
+            tempManifest.writeText(json.encodeToString(manifest), Charsets.UTF_8)
+
+            val liveBlobsDir = File(dir, BLOBS_DIR)
+            liveBlobsDir.deleteRecursively()
+            if (!tempBlobsDir.renameTo(liveBlobsDir)) {
+                tempBlobsDir.copyRecursively(liveBlobsDir, overwrite = true)
+                tempBlobsDir.deleteRecursively()
+            }
+            val liveManifest = File(dir, MANIFEST_FILE)
+            if (!tempManifest.renameTo(liveManifest)) {
+                liveManifest.writeText(tempManifest.readText(Charsets.UTF_8), Charsets.UTF_8)
+                tempManifest.delete()
+            }
         }
     }
 
-    fun loadStagingDraft(repoFullName: String, branch: String): RestoredStagingDraft? {
-        return runCatching {
+    fun loadStagingDraft(repoFullName: String, branch: String): RestoredStagingDraft? = synchronized(ioLock) {
+        runCatching {
             val dir = workspaceDir(repoFullName, branch)
             val manifestFile = File(dir, MANIFEST_FILE)
-            if (!manifestFile.exists()) return null
+            if (!manifestFile.exists()) return@runCatching null
             val manifest = json.decodeFromString<PersistedStagingManifest>(
                 manifestFile.readText(Charsets.UTF_8)
             )
@@ -138,7 +157,7 @@ class StagingDraftStore(context: Context) {
                     executable = entry.executable,
                 )
             }
-            if (restoredFiles.isEmpty() && manifest.explicitDeletions.isEmpty()) return null
+            if (restoredFiles.isEmpty() && manifest.explicitDeletions.isEmpty()) return@runCatching null
             val origin = runCatching { StagingOrigin.valueOf(manifest.stagingOriginName) }
                 .getOrDefault(StagingOrigin.PARTIAL_FILES_OR_EDITOR)
             RestoredStagingDraft(
@@ -155,23 +174,28 @@ class StagingDraftStore(context: Context) {
         }.getOrNull()
     }
 
-    fun saveEditorDraft(repoFullName: String, branch: String, draft: PersistedEditorDraft?) {
+    fun saveEditorDraft(repoFullName: String, branch: String, draft: PersistedEditorDraft?) = synchronized(ioLock) {
         runCatching {
             val dir = workspaceDir(repoFullName, branch)
             val draftFile = File(dir, EDITOR_DRAFT_FILE)
             if (draft == null) {
                 draftFile.delete()
-                return
+                return@runCatching
             }
             dir.mkdirs()
-            draftFile.writeText(json.encodeToString(draft), Charsets.UTF_8)
+            val tempDraft = File(dir, "${EDITOR_DRAFT_FILE}.tmp")
+            tempDraft.writeText(json.encodeToString(draft), Charsets.UTF_8)
+            if (!tempDraft.renameTo(draftFile)) {
+                draftFile.writeText(tempDraft.readText(Charsets.UTF_8), Charsets.UTF_8)
+                tempDraft.delete()
+            }
         }
     }
 
-    fun loadEditorDraft(repoFullName: String, branch: String, path: String): PersistedEditorDraft? {
-        return runCatching {
+    fun loadEditorDraft(repoFullName: String, branch: String, path: String): PersistedEditorDraft? = synchronized(ioLock) {
+        runCatching {
             val draftFile = File(workspaceDir(repoFullName, branch), EDITOR_DRAFT_FILE)
-            if (!draftFile.exists()) return null
+            if (!draftFile.exists()) return@runCatching null
             val draft = json.decodeFromString<PersistedEditorDraft>(
                 draftFile.readText(Charsets.UTF_8)
             )
@@ -179,13 +203,13 @@ class StagingDraftStore(context: Context) {
         }.getOrNull()
     }
 
-    fun clearWorkspaceDraft(repoFullName: String, branch: String) {
+    fun clearWorkspaceDraft(repoFullName: String, branch: String) = synchronized(ioLock) {
         runCatching {
             workspaceDir(repoFullName, branch).deleteRecursively()
         }
     }
 
-    fun clearAllDrafts() {
+    fun clearAllDrafts() = synchronized(ioLock) {
         runCatching {
             rootDir.deleteRecursively()
         }

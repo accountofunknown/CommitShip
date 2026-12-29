@@ -37,6 +37,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class CommitShipViewModel(application: Application) : AndroidViewModel(application) {
@@ -44,6 +46,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
     private val tokenStore = SecureTokenStore(application)
     private val prefsStore = RepoPreferencesStore(application)
     private val draftStore = StagingDraftStore(application)
+    private val draftMutex = Mutex()
     private val api = GitHubApiClient(tokenProvider = { tokenStore.getToken() })
     private val orchestrator = AtomicCommitOrchestrator(api)
 
@@ -131,7 +134,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         releasesJob?.cancel()
         tokenStore.clearToken()
         blobCache.clear()
-        viewModelScope.launch(Dispatchers.IO) { draftStore.clearAllDrafts() }
+        viewModelScope.launch(Dispatchers.IO) { draftMutex.withLock { draftStore.clearAllDrafts() } }
         _uiState.update {
             CommitShipUiState(
                 themePreference = it.themePreference,
@@ -859,18 +862,8 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun stageFileDeletion(path: String) {
-        val inRemote = _uiState.value.remoteTree.any { it.path == path && it.type == "blob" }
         _uiState.update { state ->
-            StagingStateReducer.recomputeDiff(
-                state.copy(
-                    stagedFiles = state.stagedFiles - path,
-                    stagedBaseShas = state.stagedBaseShas - path,
-                    stalePaths = state.stalePaths - path,
-                    explicitDeletions = if (inRemote) state.explicitDeletions + path else state.explicitDeletions,
-                    editorSession = if (state.editorSession?.path == path) null else state.editorSession,
-                    snackbarMessage = if (inRemote) "Staged deletion of $path" else "Removed $path from staging",
-                )
-            )
+            StagingStateReducer.applyFileDeletion(state = state, path = path)
         }
         persistCurrentStagingDraft()
     }
@@ -1143,26 +1136,30 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         val repo = snapshot.selectedRepo ?: return
         val branch = snapshot.selectedBranch
         viewModelScope.launch(Dispatchers.IO) {
-            draftStore.saveStagingDraft(
-                repoFullName = repo.fullName,
-                branch = branch,
-                stagingOrigin = snapshot.stagingOrigin,
-                sourceLabel = snapshot.sourceLabel,
-                unwrappedFolderNote = snapshot.unwrappedFolderNote,
-                skippedSensitivePaths = snapshot.skippedSensitivePaths,
-                stagedFiles = snapshot.stagedFiles,
-                stagedBaseShas = snapshot.stagedBaseShas,
-                explicitDeletions = snapshot.explicitDeletions,
-                excludedPaths = snapshot.excludedPaths,
-                openEditorTabs = snapshot.openEditorTabs,
-            )
+            draftMutex.withLock {
+                draftStore.saveStagingDraft(
+                    repoFullName = repo.fullName,
+                    branch = branch,
+                    stagingOrigin = snapshot.stagingOrigin,
+                    sourceLabel = snapshot.sourceLabel,
+                    unwrappedFolderNote = snapshot.unwrappedFolderNote,
+                    skippedSensitivePaths = snapshot.skippedSensitivePaths,
+                    stagedFiles = snapshot.stagedFiles,
+                    stagedBaseShas = snapshot.stagedBaseShas,
+                    explicitDeletions = snapshot.explicitDeletions,
+                    excludedPaths = snapshot.excludedPaths,
+                    openEditorTabs = snapshot.openEditorTabs,
+                )
+            }
         }
     }
 
     private fun restoreStagingDraftAsync(repoFullName: String, branch: String) {
         viewModelScope.launch {
             val restored = withContext(Dispatchers.IO) {
-                draftStore.loadStagingDraft(repoFullName, branch)
+                draftMutex.withLock {
+                    draftStore.loadStagingDraft(repoFullName, branch)
+                }
             } ?: return@launch
             if (_uiState.value.selectedRepo?.fullName != repoFullName || _uiState.value.selectedBranch != branch) {
                 return@launch

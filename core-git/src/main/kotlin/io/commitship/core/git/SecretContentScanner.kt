@@ -2,11 +2,15 @@ package io.commitship.core.git
 
 /**
  * Scans staged text files for high-confidence accidentally pasted credentials or private keys.
+ * Uses overlapping chunked scanning so large text files (up to 15 MB) are checked without OOM.
  * Returns only the file path and secret category label — never logs or returns the secret value.
  */
 object SecretContentScanner {
 
-    private const val MAX_SCAN_BYTES = 512 * 1024 // 512 KB cap per text file
+    private const val MAX_SCAN_BYTES = 15 * 1024 * 1024 // Match ZipArchiveImporter single-file cap
+    private const val CHUNK_BYTES = 256 * 1024
+    private const val OVERLAP_BYTES = 256
+    private const val BINARY_SAMPLE_BYTES = 8 * 1024
 
     private data class SecretPattern(
         val label: String,
@@ -41,13 +45,26 @@ object SecretContentScanner {
     )
 
     fun scanFile(file: StagedFile): String? {
-        if (file.content.isEmpty() || file.content.size > MAX_SCAN_BYTES) return null
-        if (UnifiedDiffGenerator.isBinary(file.content)) return null
-        val text = file.content.decodeToString()
-        for (pattern in PATTERNS) {
-            if (pattern.regex.containsMatchIn(text)) {
-                return pattern.label
+        val bytes = file.content
+        if (bytes.isEmpty() || bytes.size > MAX_SCAN_BYTES) return null
+        val sample = if (bytes.size > BINARY_SAMPLE_BYTES) {
+            bytes.copyOfRange(0, BINARY_SAMPLE_BYTES)
+        } else {
+            bytes
+        }
+        if (UnifiedDiffGenerator.isBinary(sample)) return null
+
+        var offset = 0
+        while (offset < bytes.size) {
+            val end = minOf(offset + CHUNK_BYTES, bytes.size)
+            val chunkText = bytes.decodeToString(startIndex = offset, endIndex = end)
+            for (pattern in PATTERNS) {
+                if (pattern.regex.containsMatchIn(chunkText)) {
+                    return pattern.label
+                }
             }
+            if (end >= bytes.size) break
+            offset = end - OVERLAP_BYTES
         }
         return null
     }

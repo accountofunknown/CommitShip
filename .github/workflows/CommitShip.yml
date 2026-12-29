@@ -9,12 +9,14 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   bootstrap-zip:
     name: Bootstrap ZIP (if present)
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -47,7 +49,13 @@ jobs:
     name: Unit Tests & APK Build
     needs: [ bootstrap-zip ]
     if: always() && (needs.bootstrap-zip.result == 'success' || needs.bootstrap-zip.result == 'skipped')
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
+    outputs:
+      version_name: ${{ steps.pkg.outputs.version_name }}
+      signed: ${{ steps.keystore.outputs.signed }}
+      release_artifact_name: CommitShip-v${{ steps.pkg.outputs.version_name }}-build${{ github.run_number }}-release
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -71,7 +79,7 @@ jobs:
       - name: Build Debug APK
         run: gradle :app:assembleDebug --no-daemon
 
-      - name: Decode release keystore (if configured)
+      - name: Decode release keystore (required on version tags)
         id: keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -80,7 +88,11 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release-keystore.p12"
             echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "keystore_file=$RUNNER_TEMP/release-keystore.p12" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            echo "::error::KEYSTORE_BASE64 secret is required for tagged release builds."
+            exit 1
           else
+            echo "::warning::KEYSTORE_BASE64 secret is not configured — building an unsigned release APK."
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -105,12 +117,11 @@ jobs:
             RELEASE_APK="$RELEASE_DIR/CommitShip-v${VERSION_NAME}-build${{ github.run_number }}.apk"
             cp app/build/outputs/apk/release/app-release.apk "$RELEASE_APK"
             (cd "$RELEASE_DIR" && zip -q "CommitShip-v${VERSION_NAME}-build${{ github.run_number }}.zip" "CommitShip-v${VERSION_NAME}-build${{ github.run_number }}.apk")
-            echo "release_apk=$RELEASE_APK" >> "$GITHUB_OUTPUT"
-            echo "release_zip=$RELEASE_DIR/CommitShip-v${VERSION_NAME}-build${{ github.run_number }}.zip" >> "$GITHUB_OUTPUT"
+            echo "release_dir=$RELEASE_DIR" >> "$GITHUB_OUTPUT"
           elif [ -f "app/build/outputs/apk/release/app-release-unsigned.apk" ]; then
             RELEASE_APK="$RELEASE_DIR/CommitShip-v${VERSION_NAME}-build${{ github.run_number }}-unsigned.apk"
             cp app/build/outputs/apk/release/app-release-unsigned.apk "$RELEASE_APK"
-            echo "release_apk=$RELEASE_APK" >> "$GITHUB_OUTPUT"
+            echo "release_dir=$RELEASE_DIR" >> "$GITHUB_OUTPUT"
           fi
 
           DEBUG_APK="$DEBUG_DIR/CommitShip-v${VERSION_NAME}-build${{ github.run_number }}-debug.apk"
@@ -118,11 +129,11 @@ jobs:
           echo "debug_apk=$DEBUG_APK" >> "$GITHUB_OUTPUT"
 
       - name: Upload Release APK artifact
-        if: steps.pkg.outputs.release_apk != ''
+        if: steps.pkg.outputs.release_dir != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: CommitShip-v${{ steps.pkg.outputs.version_name }}-build${{ github.run_number }}-release
-          path: ${{ steps.pkg.outputs.release_apk }}
+          path: ${{ steps.pkg.outputs.release_dir }}
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -139,11 +150,22 @@ jobs:
             core-git/build/reports/tests/
             app/build/reports/tests/
 
+  publish-release:
+    name: Publish GitHub Release
+    needs: [ build-and-test ]
+    if: startsWith(github.ref, 'refs/tags/v') && needs.build-and-test.outputs.signed == 'true'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download signed release artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ needs.build-and-test.outputs.release_artifact_name }}
+          path: release-files
+
       - name: Publish GitHub Release on version tag
-        if: startsWith(github.ref, 'refs/tags/v') && steps.keystore.outputs.signed == 'true'
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
-          files: |
-            ${{ steps.pkg.outputs.release_apk }}
-            ${{ steps.pkg.outputs.release_zip }}
+          files: release-files/*
           generate_release_notes: true

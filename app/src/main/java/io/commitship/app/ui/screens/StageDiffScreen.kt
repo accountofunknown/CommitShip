@@ -546,16 +546,12 @@ fun StageDiffScreen(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     if (pending.samplePaths.isNotEmpty()) {
-                        val keepPreview = pending.samplePaths.joinToString("
-") { "  • $it" }
-                        val unwrapPreview = pending.samplePaths.joinToString("
-") {
+                        val keepPreview = pending.samplePaths.joinToString("\n") { "  • $it" }
+                        val unwrapPreview = pending.samplePaths.joinToString("\n") {
                             "  • ${it.removePrefix("${pending.candidateFolder}/")}"
                         }
-                        Text("Keep folder:
-$keepPreview", style = MonoCodeStyle)
-                        Text("Unwrap folder:
-$unwrapPreview", style = MonoCodeStyle)
+                        Text("Keep folder:\n$keepPreview", style = MonoCodeStyle)
+                        Text("Unwrap folder:\n$unwrapPreview", style = MonoCodeStyle)
                     }
                 }
             },

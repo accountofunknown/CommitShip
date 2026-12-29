@@ -118,14 +118,17 @@ class ZipArchiveImporterTest {
     }
 
     @Test
-    fun `blocks sensitive secret files and local build artifacts by default`() {
+    fun `blocks sensitive secret files and Gradle build outputs while allowing source packages named build`() {
         val zip = buildZip(
             mapOf(
                 "CommitShip/README.md" to "# OK".toByteArray(),
                 "CommitShip/local.properties" to "sdk.dir=/tmp".toByteArray(),
                 "CommitShip/.env.production" to "API_KEY=secret".toByteArray(),
                 "CommitShip/signing/release.jks" to byteArrayOf(1, 2, 3),
+                "CommitShip/build/reports/lint.html" to "<html/>".toByteArray(),
                 "CommitShip/app/build/outputs/app.apk" to byteArrayOf(4, 5, 6),
+                "CommitShip/app/src/main/kotlin/io/example/build/Builder.kt" to "class Builder".toByteArray(),
+                "CommitShip/src/build/config.ts" to "export const x = 1;".toByteArray(),
             )
         )
 
@@ -134,9 +137,22 @@ class ZipArchiveImporterTest {
             existingRemoteTopFolders = setOf("app", "core-git"),
         )
         assertEquals("CommitShip", result.unwrappedRootFolder)
-        assertEquals(setOf("README.md"), result.files.keys)
         assertEquals(
-            setOf("local.properties", ".env.production", "signing/release.jks", "app/build/outputs/app.apk"),
+            setOf(
+                "README.md",
+                "app/src/main/kotlin/io/example/build/Builder.kt",
+                "src/build/config.ts",
+            ),
+            result.files.keys,
+        )
+        assertEquals(
+            setOf(
+                "local.properties",
+                ".env.production",
+                "signing/release.jks",
+                "build/reports/lint.html",
+                "app/build/outputs/app.apk",
+            ),
             result.skippedSensitivePaths.toSet(),
         )
     }
@@ -152,5 +168,24 @@ class ZipArchiveImporterTest {
         val result = ZipArchiveImporter.importZip(ByteArrayInputStream(zip))
         assertNull(result.unwrappedRootFolder)
         assertEquals(setOf("README.md", "app/Main.kt"), result.files.keys)
+    }
+
+    @Test(expected = ZipSecurityException::class)
+    fun `stageSingleFile blocks secret env file by default`() {
+        ZipArchiveImporter.stageSingleFile(".env", "SECRET=123".toByteArray())
+    }
+
+    @Test(expected = ZipSecurityException::class)
+    fun `stageSingleFile blocks keystore jks file by default`() {
+        ZipArchiveImporter.stageSingleFile("signing/release.jks", byteArrayOf(1, 2, 3))
+    }
+
+    @Test
+    fun `stageSingleFile allows source file under a build package`() {
+        val staged = ZipArchiveImporter.stageSingleFile(
+            "app/src/main/kotlin/io/example/build/Builder.kt",
+            "class Builder".toByteArray(),
+        )
+        assertEquals("app/src/main/kotlin/io/example/build/Builder.kt", staged.path)
     }
 }

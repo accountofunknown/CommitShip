@@ -1,5 +1,10 @@
 package io.commitship.app
 
+import io.commitship.app.data.RepoDefaults
+import io.commitship.app.ui.CommitShipUiState
+import io.commitship.app.ui.EditorSessionState
+import io.commitship.app.ui.StagingOrigin
+import io.commitship.app.ui.StagingStateReducer
 import io.commitship.core.git.ChangeType
 import io.commitship.core.git.DiffOptions
 import io.commitship.core.git.GitBlobHasher
@@ -8,7 +13,10 @@ import io.commitship.core.git.StaleEditDetector
 import io.commitship.core.git.SyncMode
 import io.commitship.core.git.TreeDiffEngine
 import io.commitship.core.git.ZipArchiveImporter
+import io.commitship.core.git.ZipImportResult
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -33,6 +41,135 @@ class StagingSafetyTest {
         )
 
         assertEquals(setOf("README.md", "brand-new.kt"), stale)
+    }
+
+    @Test
+    fun `post-push cleanup removes pushed files and preserves base SHAs for unpushed files`() {
+        val shaA = GitBlobHasher.sha1("a-v1".toByteArray())
+        val shaB = GitBlobHasher.sha1("b-v1".toByteArray())
+        val remoteV1 = listOf(
+            RemoteTreeEntry("a.kt", "100644", "blob", shaA, 4),
+            RemoteTreeEntry("b.kt", "100644", "blob", shaB, 4),
+        )
+        val stagedA = ZipArchiveImporter.stageSingleFile("a.kt", "a-v2".toByteArray())
+        val stagedB = ZipArchiveImporter.stageSingleFile("b.kt", "b-v2".toByteArray())
+
+        val beforePush = StagingStateReducer.recomputeDiff(
+            CommitShipUiState(
+                remoteTree = remoteV1,
+                stagingOrigin = StagingOrigin.PARTIAL_FILES_OR_EDITOR,
+                stagedFiles = mapOf("a.kt" to stagedA, "b.kt" to stagedB),
+                stagedBaseShas = mapOf("a.kt" to shaA, "b.kt" to shaB),
+                excludedPaths = setOf("b.kt"),
+            )
+        )
+        val pushedItems = beforePush.diffResult!!.items.filter { it.included && it.changeType != ChangeType.UNCHANGED }
+        assertEquals(listOf("a.kt"), pushedItems.map { it.path })
+
+        val afterPush = StagingStateReducer.applyPostPushCleanup(beforePush, pushedItems)
+        assertFalse("a.kt" in afterPush.stagedFiles)
+        assertFalse("a.kt" in afterPush.stagedBaseShas)
+        assertTrue("b.kt" in afterPush.stagedFiles)
+        assertEquals(shaB, afterPush.stagedBaseShas["b.kt"])
+
+        // A bot/teammate modifies b.kt remotely after our push — stale detection must still catch it
+        val remoteAfterBot = listOf(
+            RemoteTreeEntry("a.kt", "100644", "blob", stagedA.blobSha, 4),
+            RemoteTreeEntry("b.kt", "100644", "blob", GitBlobHasher.sha1("b-bot".toByteArray()), 5),
+        )
+        val stale = StaleEditDetector.detectStalePaths(afterPush.stagedBaseShas, remoteAfterBot)
+        assertEquals(setOf("b.kt"), stale)
+    }
+
+    @Test
+    fun `post-push cleanup resets staging cleanly when all staged files are pushed`() {
+        val shaA = GitBlobHasher.sha1("a-v1".toByteArray())
+        val stagedA = ZipArchiveImporter.stageSingleFile("a.kt", "a-v2".toByteArray())
+        val beforePush = StagingStateReducer.recomputeDiff(
+            CommitShipUiState(
+                remoteTree = listOf(RemoteTreeEntry("a.kt", "100644", "blob", shaA, 4)),
+                stagingOrigin = StagingOrigin.FULL_ZIP_IMPORT,
+                pruneArmedForZip = true,
+                stagedFiles = mapOf("a.kt" to stagedA),
+                stagedBaseShas = mapOf("a.kt" to shaA),
+            )
+        )
+        val pushedItems = beforePush.diffResult!!.items.filter { it.included && it.changeType != ChangeType.UNCHANGED }
+
+        val afterPush = StagingStateReducer.applyPostPushCleanup(beforePush, pushedItems)
+        assertTrue(afterPush.stagedFiles.isEmpty())
+        assertTrue(afterPush.stagedBaseShas.isEmpty())
+        assertEquals(StagingOrigin.NONE, afterPush.stagingOrigin)
+        assertFalse(afterPush.pruneArmedForZip)
+        assertNull(afterPush.diffResult)
+    }
+
+    @Test
+    fun `editor save uses base SHA captured at open and flags stale if remote moved before save`() {
+        val shaAtOpen = GitBlobHasher.sha1("v1-at-open".toByteArray())
+        val shaAfterRefresh = GitBlobHasher.sha1("v2-from-teammate".toByteArray())
+
+        // User opened Main.kt at shaAtOpen, then refreshed remote tree (now shaAfterRefresh) before saving
+        val stateAfterRefresh = CommitShipUiState(
+            remoteTree = listOf(RemoteTreeEntry("Main.kt", "100644", "blob", shaAfterRefresh, 16)),
+            editorSession = EditorSessionState(
+                path = "Main.kt",
+                originalContent = "v1-at-open",
+                openedBaseSha = shaAtOpen,
+                loading = false,
+            ),
+        )
+        val editedFile = ZipArchiveImporter.stageSingleFile("Main.kt", "v1-my-local-edit".toByteArray())
+
+        val afterSave = StagingStateReducer.applyEditorSave(
+            state = stateAfterRefresh,
+            stagedFile = editedFile,
+            savedContent = "v1-my-local-edit",
+        )
+
+        assertEquals(shaAtOpen, afterSave.stagedBaseShas["Main.kt"])
+        assertEquals(setOf("Main.kt"), afterSave.stalePaths)
+        assertTrue("Main.kt" in afterSave.excludedPaths)
+        val diffItem = afterSave.diffResult!!.items.first { it.path == "Main.kt" }
+        assertFalse(diffItem.included)
+    }
+
+    @Test
+    fun `ZIP import resets Sync + Prune to Update Only until explicitly armed`() {
+        val remote = listOf(
+            RemoteTreeEntry("app/src/A.kt", "100644", "blob", GitBlobHasher.sha1("a".toByteArray()), 1),
+            RemoteTreeEntry("app/src/B.kt", "100644", "blob", GitBlobHasher.sha1("b".toByteArray()), 1),
+        )
+        val partialZip = ZipImportResult(
+            files = mapOf("app/src/A.kt" to ZipArchiveImporter.stageSingleFile("app/src/A.kt", "a-new".toByteArray())),
+            unwrappedRootFolder = null,
+            ignoredCount = 0,
+        )
+        val initial = CommitShipUiState(
+            remoteTree = remote,
+            repoDefaults = RepoDefaults(
+                syncModeName = SyncMode.SYNC_AND_PRUNE.name,
+                managedFolders = listOf("app/src"),
+            ),
+            pruneArmedForZip = true,
+        )
+
+        val afterImport = StagingStateReducer.applyZipImport(
+            state = initial,
+            importResult = partialZip,
+            fileName = "partial.zip",
+            unwrappedNote = null,
+        )
+
+        assertFalse(afterImport.pruneArmedForZip)
+        assertEquals(SyncMode.UPDATE_ONLY, StagingStateReducer.effectiveSyncMode(afterImport))
+        assertEquals(0, afterImport.diffResult!!.summary.deleted)
+        assertTrue(afterImport.snackbarMessage.orEmpty().contains("Update Only"))
+
+        // Only when explicitly armed for this ZIP should deletions appear
+        val armed = StagingStateReducer.recomputeDiff(afterImport.copy(pruneArmedForZip = true))
+        assertEquals(SyncMode.SYNC_AND_PRUNE, StagingStateReducer.effectiveSyncMode(armed))
+        assertEquals(1, armed.diffResult!!.summary.deleted)
     }
 
     @Test

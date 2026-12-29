@@ -4,39 +4,27 @@ import android.app.Application
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import io.commitship.app.data.RepoDefaults
 import io.commitship.app.data.RepoPreferencesStore
 import io.commitship.app.data.ThemePreference
 import io.commitship.app.security.SecureTokenStore
 import io.commitship.core.git.ChangeType
-import io.commitship.core.git.DiffOptions
 import io.commitship.core.git.FileDiffItem
-import io.commitship.core.git.RemoteTreeEntry
 import io.commitship.core.git.StagedFile
 import io.commitship.core.git.StaleEditDetector
 import io.commitship.core.git.SyncMode
-import io.commitship.core.git.TreeDiffEngine
-import io.commitship.core.git.TreeDiffResult
 import io.commitship.core.git.UnifiedDiffGenerator
-import io.commitship.core.git.UnifiedDiffResult
 import io.commitship.core.git.ZipArchiveImporter
 import io.commitship.core.github.AtomicCommitOrchestrator
 import io.commitship.core.github.AtomicCommitOutcome
 import io.commitship.core.github.AtomicCommitRequest
-import io.commitship.core.github.CommitListItem
 import io.commitship.core.github.CommitStage
 import io.commitship.core.github.CreateReleaseRequest
 import io.commitship.core.github.GitHubApiClient
-import io.commitship.core.github.GitHubBranch
-import io.commitship.core.github.GitHubRelease
 import io.commitship.core.github.GitHubRepo
-import io.commitship.core.github.GitHubUser
-import io.commitship.core.github.RepoTagItem
-import io.commitship.core.github.WorkflowRun
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -48,100 +36,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-enum class StagingOrigin {
-    NONE,
-    FULL_ZIP_IMPORT,
-    PARTIAL_FILES_OR_EDITOR,
-}
-
-enum class AppTab {
-    REPOS,
-    EDITOR,
-    STAGE_DIFF,
-    RELEASES_CI,
-}
-
-data class PendingSingleFile(
-    val uri: Uri,
-    val displayName: String,
-    val targetRepoPath: String,
-)
-
-data class EditorSessionState(
-    val path: String,
-    val originalContent: String = "",
-    val loading: Boolean = false,
-    val isBinary: Boolean = false,
-    val error: String? = null,
-)
-
-data class DiffViewerState(
-    val item: FileDiffItem,
-    val loading: Boolean = false,
-    val result: UnifiedDiffResult? = null,
-    val error: String? = null,
-)
-
-data class CommitSheetState(
-    val visible: Boolean = false,
-    val running: Boolean = false,
-    val stage: CommitStage? = null,
-    val outcome: AtomicCommitOutcome? = null,
-    val error: String? = null,
-)
-
-data class CommitShipUiState(
-    val themePreference: ThemePreference = ThemePreference.SYSTEM,
-    val activeTab: AppTab = AppTab.REPOS,
-    val showSettingsAuth: Boolean = false,
-    val hasToken: Boolean = false,
-    val currentUser: GitHubUser? = null,
-    val authLoading: Boolean = false,
-    val authError: String? = null,
-    // Repos tab
-    val repos: List<GitHubRepo> = emptyList(),
-    val reposLoading: Boolean = false,
-    val repoSearchQuery: String = "",
-    val latestCiByRepo: Map<String, WorkflowRun?> = emptyMap(),
-    // Active workspace
-    val selectedRepo: GitHubRepo? = null,
-    val branches: List<GitHubBranch> = emptyList(),
-    val selectedBranch: String = "main",
-    val baseCommitSha: String? = null,
-    val baseTreeSha: String? = null,
-    val remoteTree: List<RemoteTreeEntry> = emptyList(),
-    val remoteTreeTruncated: Boolean = false,
-    val workspaceLoading: Boolean = false,
-    val repoDefaults: RepoDefaults = RepoDefaults(),
-    // Staged files & diff
-    val sourceLabel: String? = null,
-    val unwrappedFolderNote: String? = null,
-    val skippedSensitivePaths: List<String> = emptyList(),
-    val stagingOrigin: StagingOrigin = StagingOrigin.NONE,
-    val stagedFiles: Map<String, StagedFile> = emptyMap(),
-    val stagedBaseShas: Map<String, String?> = emptyMap(),
-    val stalePaths: Set<String> = emptySet(),
-    val explicitDeletions: Set<String> = emptySet(),
-    val excludedPaths: Set<String> = emptySet(),
-    val editorSession: EditorSessionState? = null,
-    val openEditorTabs: List<String> = emptyList(),
-    val recentFiles: List<String> = emptyList(),
-    val zenMode: Boolean = false,
-    val diffResult: TreeDiffResult? = null,
-    val pendingSingleFiles: List<PendingSingleFile> = emptyList(),
-    val diffViewer: DiffViewerState? = null,
-    // Commit sheet
-    val commitSheet: CommitSheetState = CommitSheetState(),
-    // Releases & CI tab
-    val commits: List<CommitListItem> = emptyList(),
-    val tags: List<RepoTagItem> = emptyList(),
-    val releases: List<GitHubRelease> = emptyList(),
-    val workflowRuns: List<WorkflowRun> = emptyList(),
-    val releasesLoading: Boolean = false,
-    // Global banner
-    val snackbarMessage: String? = null,
-)
 
 class CommitShipViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -269,7 +163,6 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
             val repos = api.listRepos(page = 1, perPage = 100)
             _uiState.update { it.copy(repos = repos, reposLoading = false) }
 
-            // Fetch latest CI status dot for top 10 recently updated repos in parallel
             val topRepos = repos.take(10)
             val ciPairs = withContext(Dispatchers.IO) {
                 topRepos.map { repo ->
@@ -312,6 +205,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 repoDefaults = defaults,
                 activeTab = AppTab.STAGE_DIFF,
                 stagingOrigin = StagingOrigin.NONE,
+                pruneArmedForZip = false,
                 stagedFiles = emptyMap(),
                 stagedBaseShas = emptyMap(),
                 stalePaths = emptySet(),
@@ -347,6 +241,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 remoteTree = emptyList(),
                 remoteTreeTruncated = false,
                 stagingOrigin = StagingOrigin.NONE,
+                pruneArmedForZip = false,
                 stagedFiles = emptyMap(),
                 stagedBaseShas = emptyMap(),
                 stalePaths = emptySet(),
@@ -381,8 +276,14 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         }
         val updated = _uiState.value.repoDefaults.copy(syncModeName = mode.name)
         prefsStore.saveRepoDefaults(repo.fullName, updated)
-        _uiState.update { it.copy(repoDefaults = updated) }
-        recomputeDiff()
+        _uiState.update {
+            StagingStateReducer.recomputeDiff(
+                it.copy(
+                    repoDefaults = updated,
+                    pruneArmedForZip = mode == SyncMode.SYNC_AND_PRUNE,
+                )
+            )
+        }
     }
 
     fun updateRepoRules(
@@ -398,12 +299,13 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         )
         prefsStore.saveRepoDefaults(repo.fullName, updated)
         _uiState.update {
-            it.copy(
-                repoDefaults = updated,
-                snackbarMessage = "Saved rules for ${repo.name}",
+            StagingStateReducer.recomputeDiff(
+                it.copy(
+                    repoDefaults = updated,
+                    snackbarMessage = "Saved rules for ${repo.name}",
+                )
             )
         }
-        recomputeDiff()
     }
 
     fun refreshRemoteTree() {
@@ -415,6 +317,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update {
             it.copy(
                 stagingOrigin = StagingOrigin.NONE,
+                pruneArmedForZip = false,
                 stagedFiles = emptyMap(),
                 stagedBaseShas = emptyMap(),
                 stalePaths = emptySet(),
@@ -489,22 +392,24 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         val currentBaseShas = _uiState.value.stagedBaseShas
         val detectedStale = StaleEditDetector.detectStalePaths(currentBaseShas, snapshot.entries)
         _uiState.update {
-            it.copy(
-                baseCommitSha = headSha,
-                baseTreeSha = treeSha,
-                remoteTree = snapshot.entries,
-                remoteTreeTruncated = snapshot.truncated,
-                stalePaths = detectedStale,
-                excludedPaths = it.excludedPaths + detectedStale,
-                workspaceLoading = false,
-                snackbarMessage = when {
-                    snapshot.truncated -> "Remote tree truncated by GitHub; Sync + Prune disabled for safety"
-                    detectedStale.isNotEmpty() -> "${detectedStale.size} staged file(s) changed remotely and were unchecked for review"
-                    else -> it.snackbarMessage
-                },
+            StagingStateReducer.recomputeDiff(
+                it.copy(
+                    baseCommitSha = headSha,
+                    baseTreeSha = treeSha,
+                    remoteTree = snapshot.entries,
+                    remoteTreeTruncated = snapshot.truncated,
+                    pruneArmedForZip = if (snapshot.truncated) false else it.pruneArmedForZip,
+                    stalePaths = detectedStale,
+                    excludedPaths = it.excludedPaths + detectedStale,
+                    workspaceLoading = false,
+                    snackbarMessage = when {
+                        snapshot.truncated -> "Remote tree truncated by GitHub; Sync + Prune disabled for safety"
+                        detectedStale.isNotEmpty() -> "${detectedStale.size} staged file(s) changed remotely and were unchecked for review"
+                        else -> it.snackbarMessage
+                    },
+                )
             )
         }
-        recomputeDiff()
     }
 
     fun importZipFromUri(uri: Uri) {
@@ -540,29 +445,14 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                     }
                 }.ifBlank { null }
 
-                val remoteShaByPath = _uiState.value.remoteTree
-                    .filter { it.type == "blob" }
-                    .associate { it.path to it.sha }
-                val baseShas = importResult.files.keys.associateWith { path -> remoteShaByPath[path] }
-                _uiState.update {
-                    it.copy(
-                        stagingOrigin = StagingOrigin.FULL_ZIP_IMPORT,
-                        stagedFiles = importResult.files,
-                        stagedBaseShas = baseShas,
-                        stalePaths = emptySet(),
-                        excludedPaths = emptySet(),
-                        skippedSensitivePaths = importResult.skippedSensitivePaths,
-                        sourceLabel = "$fileName (${importResult.files.size} files)",
-                        unwrappedFolderNote = note,
-                        workspaceLoading = false,
-                        snackbarMessage = if (importResult.skippedSensitivePaths.isNotEmpty()) {
-                            "Blocked ${importResult.skippedSensitivePaths.size} sensitive/build file(s)"
-                        } else {
-                            it.snackbarMessage
-                        },
+                _uiState.update { state ->
+                    StagingStateReducer.applyZipImport(
+                        state = state,
+                        importResult = importResult,
+                        fileName = fileName,
+                        unwrappedNote = note,
                     )
                 }
-                recomputeDiff()
             } catch (oom: OutOfMemoryError) {
                 _uiState.update {
                     it.copy(
@@ -607,22 +497,41 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
             _uiState.update { it.copy(pendingSingleFiles = emptyList(), workspaceLoading = true) }
             try {
                 val rules = _uiState.value.repoDefaults.executableRules
-                val newFiles = withContext(Dispatchers.IO) {
+                val (newFiles, blockedPaths) = withContext(Dispatchers.IO) {
                     val map = linkedMapOf<String, StagedFile>()
+                    val blocked = mutableListOf<String>()
                     for (entry in entries) {
+                        val normalized = ZipArchiveImporter.validateAndNormalizePath(
+                            entry.targetRepoPath,
+                            isDirectory = false,
+                        )
+                        if (ZipArchiveImporter.isSensitiveOrBuildArtifact(normalized)) {
+                            blocked.add(normalized)
+                            continue
+                        }
                         val bytes = app.contentResolver.openInputStream(entry.uri)?.use { it.readBytes() }
                             ?: error("Cannot read ${entry.displayName}")
                         if (bytes.size > ZipArchiveImporter.DEFAULT_MAX_SINGLE_FILE_BYTES) {
                             error("${entry.displayName} exceeds 15 MB single-file limit")
                         }
                         val staged = ZipArchiveImporter.stageSingleFile(
-                            repoPath = entry.targetRepoPath,
+                            repoPath = normalized,
                             bytes = bytes,
                             executableRules = rules,
                         )
                         map[staged.path] = staged
                     }
-                    map
+                    map to blocked
+                }
+                if (newFiles.isEmpty()) {
+                    _uiState.update {
+                        it.copy(
+                            workspaceLoading = false,
+                            skippedSensitivePaths = (it.skippedSensitivePaths + blockedPaths).distinct(),
+                            snackbarMessage = "Blocked ${blockedPaths.size} sensitive/build file(s): ${blockedPaths.joinToString(", ")}",
+                        )
+                    }
+                    return@launch
                 }
                 val remoteShaByPath = _uiState.value.remoteTree
                     .filter { it.type == "blob" }
@@ -634,20 +543,27 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                     }
                 }
                 _uiState.update {
-                    it.copy(
-                        stagingOrigin = if (it.stagingOrigin == StagingOrigin.FULL_ZIP_IMPORT) {
-                            StagingOrigin.FULL_ZIP_IMPORT
-                        } else {
-                            StagingOrigin.PARTIAL_FILES_OR_EDITOR
-                        },
-                        stagedFiles = merged,
-                        stagedBaseShas = mergedBaseShas,
-                        sourceLabel = "${merged.size} staged file(s)",
-                        unwrappedFolderNote = null,
-                        workspaceLoading = false,
+                    StagingStateReducer.recomputeDiff(
+                        it.copy(
+                            stagingOrigin = if (it.stagingOrigin == StagingOrigin.FULL_ZIP_IMPORT) {
+                                StagingOrigin.FULL_ZIP_IMPORT
+                            } else {
+                                StagingOrigin.PARTIAL_FILES_OR_EDITOR
+                            },
+                            stagedFiles = merged,
+                            stagedBaseShas = mergedBaseShas,
+                            skippedSensitivePaths = (it.skippedSensitivePaths + blockedPaths).distinct(),
+                            sourceLabel = "${merged.size} staged file(s)",
+                            unwrappedFolderNote = null,
+                            workspaceLoading = false,
+                            snackbarMessage = if (blockedPaths.isNotEmpty()) {
+                                "Blocked ${blockedPaths.size} sensitive/build file(s)"
+                            } else {
+                                it.snackbarMessage
+                            },
+                        )
                     )
                 }
-                recomputeDiff()
             } catch (oom: OutOfMemoryError) {
                 _uiState.update {
                     it.copy(
@@ -694,6 +610,11 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
     fun openFileInEditor(path: String) {
         val state = _uiState.value
         val repo = state.selectedRepo ?: return
+        val capturedBaseSha = StagingStateReducer.resolveOpenedBaseSha(
+            path = path,
+            stagedBaseShas = state.stagedBaseShas,
+            remoteTree = state.remoteTree,
+        )
         _uiState.update { s ->
             s.copy(
                 openEditorTabs = if (path in s.openEditorTabs) s.openEditorTabs else s.openEditorTabs + path,
@@ -708,6 +629,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                     editorSession = EditorSessionState(
                         path = path,
                         originalContent = if (isBin) "" else staged.content.decodeToString(),
+                        openedBaseSha = capturedBaseSha,
                         loading = false,
                         isBinary = isBin,
                     )
@@ -719,12 +641,27 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         val remote = state.remoteTree.firstOrNull { it.path == path && it.type == "blob" }
         if (remote == null) {
             _uiState.update {
-                it.copy(editorSession = EditorSessionState(path = path, originalContent = "", loading = false))
+                it.copy(
+                    editorSession = EditorSessionState(
+                        path = path,
+                        originalContent = "",
+                        openedBaseSha = capturedBaseSha,
+                        loading = false,
+                    )
+                )
             }
             return
         }
 
-        _uiState.update { it.copy(editorSession = EditorSessionState(path = path, loading = true)) }
+        _uiState.update {
+            it.copy(
+                editorSession = EditorSessionState(
+                    path = path,
+                    openedBaseSha = remote.sha,
+                    loading = true,
+                )
+            )
+        }
         viewModelScope.launch {
             try {
                 val bytes = blobCache[remote.sha] ?: api.getBlobContent(repo.owner.login, repo.name, remote.sha)
@@ -736,6 +673,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                         editorSession = EditorSessionState(
                             path = path,
                             originalContent = if (isBin) "" else bytes.decodeToString(),
+                            openedBaseSha = remote.sha,
                             loading = false,
                             isBinary = isBin,
                         )
@@ -747,6 +685,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                     it.copy(
                         editorSession = EditorSessionState(
                             path = path,
+                            openedBaseSha = remote.sha,
                             loading = false,
                             error = e.message ?: "Failed to load file",
                         )
@@ -763,12 +702,28 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 _uiState.update { it.copy(snackbarMessage = "File path cannot be blank") }
                 return
             }
+            if (ZipArchiveImporter.isSensitiveOrBuildArtifact(normalized)) {
+                _uiState.update {
+                    it.copy(snackbarMessage = "Blocked sensitive or build artifact path: $normalized")
+                }
+                return
+            }
             _uiState.update { s ->
+                val baseSha = StagingStateReducer.resolveOpenedBaseSha(
+                    path = normalized,
+                    stagedBaseShas = s.stagedBaseShas,
+                    remoteTree = s.remoteTree,
+                )
                 s.copy(
                     explicitDeletions = s.explicitDeletions - normalized,
                     openEditorTabs = if (normalized in s.openEditorTabs) s.openEditorTabs else s.openEditorTabs + normalized,
                     recentFiles = (listOf(normalized) + s.recentFiles.filterNot { it == normalized }).take(10),
-                    editorSession = EditorSessionState(path = normalized, originalContent = initialContent, loading = false),
+                    editorSession = EditorSessionState(
+                        path = normalized,
+                        originalContent = initialContent,
+                        openedBaseSha = baseSha,
+                        loading = false,
+                    ),
                 )
             }
         } catch (e: Exception) {
@@ -831,32 +786,13 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 bytes = content.toByteArray(Charsets.UTF_8),
                 executableRules = rules,
             )
-            val remoteSha = _uiState.value.remoteTree
-                .firstOrNull { it.path == staged.path && it.type == "blob" }?.sha
-            val merged = _uiState.value.stagedFiles + (staged.path to staged)
-            val mergedBaseShas = _uiState.value.stagedBaseShas.toMutableMap().apply {
-                if (!containsKey(staged.path)) put(staged.path, remoteSha)
-            }
-            _uiState.update {
-                it.copy(
-                    stagingOrigin = if (it.stagingOrigin == StagingOrigin.FULL_ZIP_IMPORT) {
-                        StagingOrigin.FULL_ZIP_IMPORT
-                    } else {
-                        StagingOrigin.PARTIAL_FILES_OR_EDITOR
-                    },
-                    stagedFiles = merged,
-                    stagedBaseShas = mergedBaseShas,
-                    explicitDeletions = it.explicitDeletions - staged.path,
-                    sourceLabel = "${merged.size} staged file(s)",
-                    editorSession = EditorSessionState(
-                        path = staged.path,
-                        originalContent = content,
-                        loading = false,
-                    ),
-                    snackbarMessage = "Staged edits to ${staged.path}",
+            _uiState.update { state ->
+                StagingStateReducer.applyEditorSave(
+                    state = state,
+                    stagedFile = staged,
+                    savedContent = content,
                 )
             }
-            recomputeDiff()
         } catch (e: Exception) {
             _uiState.update { it.copy(snackbarMessage = "Save failed: ${e.message}") }
         }
@@ -865,14 +801,17 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
     fun stageFileDeletion(path: String) {
         val inRemote = _uiState.value.remoteTree.any { it.path == path && it.type == "blob" }
         _uiState.update { state ->
-            state.copy(
-                stagedFiles = state.stagedFiles - path,
-                explicitDeletions = if (inRemote) state.explicitDeletions + path else state.explicitDeletions,
-                editorSession = if (state.editorSession?.path == path) null else state.editorSession,
-                snackbarMessage = if (inRemote) "Staged deletion of $path" else "Removed $path from staging",
+            StagingStateReducer.recomputeDiff(
+                state.copy(
+                    stagedFiles = state.stagedFiles - path,
+                    stagedBaseShas = state.stagedBaseShas - path,
+                    stalePaths = state.stalePaths - path,
+                    explicitDeletions = if (inRemote) state.explicitDeletions + path else state.explicitDeletions,
+                    editorSession = if (state.editorSession?.path == path) null else state.editorSession,
+                    snackbarMessage = if (inRemote) "Staged deletion of $path" else "Removed $path from staging",
+                )
             )
         }
-        recomputeDiff()
     }
 
     fun closeEditor() {
@@ -992,7 +931,12 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                             _uiState.update { it.copy(branches = updatedBranches) }
                         }
                     }
-                    _uiState.update { it.copy(explicitDeletions = emptySet(), stagedBaseShas = emptyMap(), stalePaths = emptySet()) }
+                    _uiState.update { current ->
+                        StagingStateReducer.applyPostPushCleanup(
+                            state = current,
+                            pushedItems = selectedItems,
+                        )
+                    }
                     loadRemoteTree(repo, state.selectedBranch)
                     refreshReleasesAndCi()
                 }
@@ -1104,48 +1048,6 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 }
             }
-        }
-    }
-
-    private fun recomputeDiff() {
-        val state = _uiState.value
-        if (state.stagedFiles.isEmpty() && state.explicitDeletions.isEmpty()) {
-            _uiState.update { it.copy(diffResult = null) }
-            return
-        }
-        val canPrune = !state.remoteTreeTruncated && state.stagingOrigin == StagingOrigin.FULL_ZIP_IMPORT
-        val effectiveSyncMode = if (canPrune) {
-            state.repoDefaults.syncMode
-        } else {
-            SyncMode.UPDATE_ONLY
-        }
-        val effectiveProtected = (state.repoDefaults.protectedPaths + state.skippedSensitivePaths).distinct()
-        val options = DiffOptions(
-            syncMode = effectiveSyncMode,
-            managedFolders = state.repoDefaults.managedFolders,
-            protectedPaths = effectiveProtected,
-            executableRules = state.repoDefaults.executableRules,
-        )
-        val rawResult = TreeDiffEngine.computeDiff(
-            localFiles = state.stagedFiles,
-            remoteEntries = state.remoteTree,
-            options = options,
-            explicitDeletions = state.explicitDeletions,
-        )
-        val activePaths = rawResult.items.map { it.path }.toSet()
-        val preservedExcluded = state.excludedPaths.intersect(activePaths)
-        val mergedItems = rawResult.items.map { item ->
-            if (item.changeType == ChangeType.UNCHANGED) {
-                item
-            } else {
-                item.copy(included = item.path !in preservedExcluded)
-            }
-        }
-        _uiState.update {
-            it.copy(
-                excludedPaths = preservedExcluded,
-                diffResult = rawResult.copy(items = mergedItems),
-            )
         }
     }
 

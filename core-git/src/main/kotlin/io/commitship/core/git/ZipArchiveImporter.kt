@@ -2,6 +2,7 @@ package io.commitship.core.git
 
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.util.Locale
 import java.util.zip.ZipInputStream
 
 class ZipSecurityException(message: String) : IllegalArgumentException(message)
@@ -54,12 +55,31 @@ object ZipArchiveImporter {
 
     private val DRIVE_LETTER_REGEX = Regex("^[A-Za-z]:.*")
 
-    private val BLOCKED_DIRECTORY_SEGMENTS = setOf(
-        "build",
+    private val ALWAYS_BLOCKED_DIRECTORY_SEGMENTS = setOf(
         ".gradle",
         ".idea",
         "node_modules",
         ".cxx",
+    )
+
+    private val SOURCE_TREE_ANCESTOR_MARKERS = setOf(
+        "src",
+        "source",
+        "sources",
+        "main",
+        "test",
+        "androidTest",
+        "testFixtures",
+        "java",
+        "kotlin",
+        "res",
+        "assets",
+        "resources",
+        "lib",
+        "pkg",
+        "internal",
+        "cmd",
+        "include",
     )
 
     private val SENSITIVE_EXACT_FILENAMES = setOf(
@@ -187,10 +207,14 @@ object ZipArchiveImporter {
         repoPath: String,
         bytes: ByteArray,
         executableRules: List<String> = DEFAULT_EXECUTABLE_RULES,
+        blockSensitiveFiles: Boolean = true,
     ): StagedFile {
         val normalized = validateAndNormalizePath(repoPath, isDirectory = false)
         if (normalized.isEmpty()) {
             throw ZipSecurityException("Target repository path cannot be blank")
+        }
+        if (blockSensitiveFiles && isSensitiveOrBuildArtifact(normalized)) {
+            throw ZipSecurityException("Blocked sensitive or build artifact path: $normalized")
         }
         return StagedFile(
             path = normalized,
@@ -244,16 +268,30 @@ object ZipArchiveImporter {
     }
 
     /**
-     * Detects common secret files, keystores, and local build directories that should not be
-     * accidentally committed from a ZIP archive.
+     * Detects common secret files, keystores, and Gradle build output directories that should not
+     * be accidentally committed from a ZIP archive. Source packages named `build` under `src/`
+     * (e.g. `app/src/main/kotlin/com/example/build/Config.kt`) are intentionally allowed.
      */
     fun isSensitiveOrBuildArtifact(normalizedPath: String): Boolean {
         val segments = normalizedPath.split('/')
-        if (segments.dropLast(1).any { it in BLOCKED_DIRECTORY_SEGMENTS }) return true
-        val fileName = segments.lastOrNull().orEmpty().lowercase()
+        val dirSegments = segments.dropLast(1)
+        if (dirSegments.any { it in ALWAYS_BLOCKED_DIRECTORY_SEGMENTS }) return true
+        if (isGradleBuildOutputPath(dirSegments)) return true
+        val fileName = segments.lastOrNull().orEmpty().lowercase(Locale.US)
         if (fileName in SENSITIVE_EXACT_FILENAMES) return true
         if (fileName.startsWith(".env.")) return true
         if (SENSITIVE_EXTENSIONS.any { fileName.endsWith(it) }) return true
+        return false
+    }
+
+    private fun isGradleBuildOutputPath(dirSegments: List<String>): Boolean {
+        for (i in dirSegments.indices) {
+            if (dirSegments[i] == "build") {
+                val ancestors = dirSegments.subList(0, i)
+                val insideSourceTree = ancestors.any { it in SOURCE_TREE_ANCESTOR_MARKERS }
+                if (!insideSourceTree) return true
+            }
+        }
         return false
     }
 

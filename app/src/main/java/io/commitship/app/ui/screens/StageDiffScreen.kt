@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import io.commitship.app.ui.CommitShipUiState
 import io.commitship.app.ui.PendingSingleFile
 import io.commitship.app.ui.StagingOrigin
+import io.commitship.app.ui.StagingStateReducer
 import io.commitship.app.ui.theme.LocalDiffColors
 import io.commitship.app.ui.theme.MonoCodeStyle
 import io.commitship.app.ui.theme.MonoPathStyle
@@ -347,11 +348,7 @@ fun StageDiffScreen(
             // Sync Mode segmented toggle
             item {
                 val canPrune = !uiState.remoteTreeTruncated && uiState.stagingOrigin == StagingOrigin.FULL_ZIP_IMPORT
-                val effectiveSyncMode = if (canPrune) {
-                    uiState.repoDefaults.syncMode
-                } else {
-                    SyncMode.UPDATE_ONLY
-                }
+                val effectiveSyncMode = StagingStateReducer.effectiveSyncMode(uiState)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -383,8 +380,40 @@ fun StageDiffScreen(
                         }
                     }
                     if (effectiveSyncMode == SyncMode.SYNC_AND_PRUNE) {
+                        val pendingDeletions = diffResult?.summary?.deleted ?: 0
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                            ),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = "Sync and Prune warning",
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = "Sync + Prune is armed ($pendingDeletions deletion(s) proposed). Only use this for a full project snapshot ZIP — partial ZIPs delete missing files under managed folders.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                )
+                            }
+                        }
                         Text(
                             text = "Managed: ${uiState.repoDefaults.managedFolders.joinToString(", ").ifEmpty { "All" }} · Protected: ${uiState.repoDefaults.protectedPaths.joinToString(", ")}",
+                            style = MonoCodeStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (uiState.stagingOrigin == StagingOrigin.FULL_ZIP_IMPORT) {
+                        Text(
+                            text = "ZIP imported safely in Update Only mode. Switch to Sync + Prune only if this ZIP is a full project snapshot.",
                             style = MonoCodeStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

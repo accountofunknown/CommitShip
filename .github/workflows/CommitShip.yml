@@ -31,10 +31,11 @@ jobs:
             unzip -q -o CommitShip.zip -d /tmp/cs_unpack
             rm -rf /tmp/cs_unpack/.github /tmp/cs_unpack/CommitShip/.github
             if [ -d "/tmp/cs_unpack/CommitShip" ]; then
-              cp -a /tmp/cs_unpack/CommitShip/. .
+              SRC_DIR="/tmp/cs_unpack/CommitShip"
             else
-              cp -a /tmp/cs_unpack/. .
+              SRC_DIR="/tmp/cs_unpack"
             fi
+            rsync -a --delete --exclude='.git' --exclude='.github' "$SRC_DIR/" ./
             rm -f CommitShip.zip
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

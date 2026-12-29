@@ -1,13 +1,16 @@
 # CommitShip
 
-FOSS Android utility (GPL-3.0-or-later) for pushing clean, atomic Git commits directly to GitHub from your Android phone—replacing ZIP-upload bot workflows—with on-device SHA-1 tree diffing, unified line diffs, `100755` executable mode preservation, tags, GitHub Releases, and live GitHub Actions status.
+FOSS Android utility (GPL-3.0-or-later) for pushing clean, atomic Git commits directly to GitHub from your Android phone—replacing ZIP-upload bot workflows—with an in-app code editor, on-device SHA-1 tree diffing, unified line diffs, `100755` executable mode preservation, tags, GitHub Releases, and live GitHub Actions status.
 
 ## Features
-- **Zero Storage Permissions**: Import `.zip` archives or individual files via Android's Storage Access Framework (SAF).
+- **Zero Storage Permissions**: Import or export `.zip` archives and individual files via Android's Storage Access Framework (SAF).
+- **In-App Code Editor & File Explorer**: Browse repo trees, edit multiple files in tabs with syntax highlighting (5 themes), line numbers, symbol/arrow accessory bar, undo/redo, find & replace, code formatting, syntax validation, and offline sandboxed HTML/Markdown/SVG preview with JS console.
 - **Smart On-Device Diff & Sync**: Compares local files against your target branch's Git tree using local SHA-1 blob hashes and uploads only new or modified blobs (4-way parallel).
-- **Safe Unwrapping & Secret Guard**: Unwraps single wrapper folders only when they do not already exist in the target repo, rejects path-traversal/zip-bomb archives, and blocks accidental uploads of keystores, `.env`, `local.properties`, and `build/` directories.
-- **Executable Bit Preservation**: Automatically assigns Git mode `100755` to `gradlew`, `*.sh`, and existing executable remote files.
-- **Conflict Guard**: Verifies remote `HEAD` has not moved before committing (never force-pushes by default).
+- **Data-Loss & Secret Guards**:
+  - **Sync + Prune** is only enabled for full ZIP snapshots (never for single-file or editor edits), automatically protects any paths skipped by the secret filter, and requires explicit confirmation before deleting files.
+  - **Stale-Edit Guard** records each staged file's remote base SHA and flags conflicting files if the remote branch changed after refresh.
+  - **Safe Unwrapping & Secret Blocklist** avoids unwrapping folders that already exist in the target repo, rejects path-traversal/zip-bomb archives, and blocks accidental uploads of keystores, `.env`, `local.properties`, and `build/` directories.
+- **Executable Bit Preservation & Conflict Guard**: Automatically assigns Git mode `100755` to `gradlew`, `*.sh`, and existing executable remote files, and verifies remote `HEAD` has not moved before committing (never force-pushes by default).
 - **Tags, Releases & Live CI**: Create Git tags, publish GitHub Releases, and monitor GitHub Actions runs directly in-app.
 
 ## Setup & GitHub Token Permissions
@@ -18,12 +21,12 @@ FOSS Android utility (GPL-3.0-or-later) for pushing clean, atomic Git commits di
 3. Open CommitShip, paste your PAT, and tap **Sign In**. The token is encrypted at rest with **Android Keystore (AES-256-GCM)** and never stored in plaintext or backed up.
 
 ## Security & Privacy
-- Network traffic is strictly limited to `https://api.github.com` (enforced both in `network_security_config.xml` and `GitHubApiClient`).
+- `network_security_config.xml` blocks cleartext HTTP traffic (`cleartextTrafficPermitted="false"`), and `GitHubApiClient`'s OkHttp interceptor strictly restricts all requests to `https://api.github.com`.
 - Zero analytics, ads, trackers, or third-party servers.
 - `FLAG_SECURE` enabled on token/settings screens; Android cloud/device backups disabled.
 
 ## Architecture
-- `:core-git` — Pure JVM Kotlin module: `GitBlobHasher`, `ZipArchiveImporter`, `TreeDiffEngine`, `UnifiedDiffGenerator`, `ConflictGuard`, `GitHubApiClient`, and `AtomicCommitOrchestrator`.
+- `:core-git` — Pure JVM Kotlin module: `GitBlobHasher`, `ZipArchiveImporter`, `TreeDiffEngine`, `UnifiedDiffGenerator`, `ConflictGuard`, `StaleEditDetector`, `EditorTextActions`, `GitHubApiClient`, and `AtomicCommitOrchestrator`.
 - `:app` — Jetpack Compose + Material 3 Android app (`io.commitship.app`) with Android Keystore PAT storage (`SecureTokenStore`) and F-Droid reproducible build configuration.
 
 ## Build & Test

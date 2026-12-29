@@ -17,6 +17,7 @@ import io.commitship.core.git.DiffOptions
 import io.commitship.core.git.FileDiffItem
 import io.commitship.core.git.RemoteTreeEntry
 import io.commitship.core.git.StagedFile
+import io.commitship.core.git.StaleEditDetector
 import io.commitship.core.git.SyncMode
 import io.commitship.core.git.TreeDiffEngine
 import io.commitship.core.git.TreeDiffResult
@@ -47,6 +48,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+enum class StagingOrigin {
+    NONE,
+    FULL_ZIP_IMPORT,
+    PARTIAL_FILES_OR_EDITOR,
+}
 
 enum class AppTab {
     REPOS,
@@ -111,7 +118,10 @@ data class CommitShipUiState(
     val sourceLabel: String? = null,
     val unwrappedFolderNote: String? = null,
     val skippedSensitivePaths: List<String> = emptyList(),
+    val stagingOrigin: StagingOrigin = StagingOrigin.NONE,
     val stagedFiles: Map<String, StagedFile> = emptyMap(),
+    val stagedBaseShas: Map<String, String?> = emptyMap(),
+    val stalePaths: Set<String> = emptySet(),
     val explicitDeletions: Set<String> = emptySet(),
     val excludedPaths: Set<String> = emptySet(),
     val editorSession: EditorSessionState? = null,
@@ -301,7 +311,10 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 remoteTreeTruncated = false,
                 repoDefaults = defaults,
                 activeTab = AppTab.STAGE_DIFF,
+                stagingOrigin = StagingOrigin.NONE,
                 stagedFiles = emptyMap(),
+                stagedBaseShas = emptyMap(),
+                stalePaths = emptySet(),
                 explicitDeletions = emptySet(),
                 excludedPaths = emptySet(),
                 editorSession = null,
@@ -333,6 +346,16 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 baseTreeSha = null,
                 remoteTree = emptyList(),
                 remoteTreeTruncated = false,
+                stagingOrigin = StagingOrigin.NONE,
+                stagedFiles = emptyMap(),
+                stagedBaseShas = emptyMap(),
+                stalePaths = emptySet(),
+                explicitDeletions = emptySet(),
+                excludedPaths = emptySet(),
+                skippedSensitivePaths = emptyList(),
+                diffResult = null,
+                sourceLabel = null,
+                unwrappedFolderNote = null,
                 editorSession = null,
                 repoDefaults = updatedDefaults,
             )
@@ -342,11 +365,19 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
 
     fun updateSyncMode(mode: SyncMode) {
         val repo = _uiState.value.selectedRepo ?: return
-        if (_uiState.value.remoteTreeTruncated && mode == SyncMode.SYNC_AND_PRUNE) {
-            _uiState.update {
-                it.copy(snackbarMessage = "Sync + Prune is disabled while remote tree is truncated")
+        if (mode == SyncMode.SYNC_AND_PRUNE) {
+            if (_uiState.value.remoteTreeTruncated) {
+                _uiState.update {
+                    it.copy(snackbarMessage = "Sync + Prune is disabled while remote tree is truncated")
+                }
+                return
             }
-            return
+            if (_uiState.value.stagingOrigin != StagingOrigin.FULL_ZIP_IMPORT) {
+                _uiState.update {
+                    it.copy(snackbarMessage = "Sync + Prune is only enabled after a full ZIP import")
+                }
+                return
+            }
         }
         val updated = _uiState.value.repoDefaults.copy(syncModeName = mode.name)
         prefsStore.saveRepoDefaults(repo.fullName, updated)
@@ -383,7 +414,10 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
     fun clearStagedFiles() {
         _uiState.update {
             it.copy(
+                stagingOrigin = StagingOrigin.NONE,
                 stagedFiles = emptyMap(),
+                stagedBaseShas = emptyMap(),
+                stalePaths = emptySet(),
                 explicitDeletions = emptySet(),
                 excludedPaths = emptySet(),
                 skippedSensitivePaths = emptyList(),
@@ -452,17 +486,21 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         if (_uiState.value.selectedRepo?.fullName != repo.fullName || _uiState.value.selectedBranch != branch) {
             return
         }
+        val currentBaseShas = _uiState.value.stagedBaseShas
+        val detectedStale = StaleEditDetector.detectStalePaths(currentBaseShas, snapshot.entries)
         _uiState.update {
             it.copy(
                 baseCommitSha = headSha,
                 baseTreeSha = treeSha,
                 remoteTree = snapshot.entries,
                 remoteTreeTruncated = snapshot.truncated,
+                stalePaths = detectedStale,
+                excludedPaths = it.excludedPaths + detectedStale,
                 workspaceLoading = false,
-                snackbarMessage = if (snapshot.truncated) {
-                    "Remote tree truncated by GitHub; Sync + Prune disabled for safety"
-                } else {
-                    it.snackbarMessage
+                snackbarMessage = when {
+                    snapshot.truncated -> "Remote tree truncated by GitHub; Sync + Prune disabled for safety"
+                    detectedStale.isNotEmpty() -> "${detectedStale.size} staged file(s) changed remotely and were unchecked for review"
+                    else -> it.snackbarMessage
                 },
             )
         }
@@ -502,9 +540,16 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                     }
                 }.ifBlank { null }
 
+                val remoteShaByPath = _uiState.value.remoteTree
+                    .filter { it.type == "blob" }
+                    .associate { it.path to it.sha }
+                val baseShas = importResult.files.keys.associateWith { path -> remoteShaByPath[path] }
                 _uiState.update {
                     it.copy(
+                        stagingOrigin = StagingOrigin.FULL_ZIP_IMPORT,
                         stagedFiles = importResult.files,
+                        stagedBaseShas = baseShas,
+                        stalePaths = emptySet(),
                         excludedPaths = emptySet(),
                         skippedSensitivePaths = importResult.skippedSensitivePaths,
                         sourceLabel = "$fileName (${importResult.files.size} files)",
@@ -579,10 +624,24 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                     }
                     map
                 }
+                val remoteShaByPath = _uiState.value.remoteTree
+                    .filter { it.type == "blob" }
+                    .associate { it.path to it.sha }
                 val merged = _uiState.value.stagedFiles + newFiles
+                val mergedBaseShas = _uiState.value.stagedBaseShas.toMutableMap().apply {
+                    for (path in newFiles.keys) {
+                        if (!containsKey(path)) put(path, remoteShaByPath[path])
+                    }
+                }
                 _uiState.update {
                     it.copy(
+                        stagingOrigin = if (it.stagingOrigin == StagingOrigin.FULL_ZIP_IMPORT) {
+                            StagingOrigin.FULL_ZIP_IMPORT
+                        } else {
+                            StagingOrigin.PARTIAL_FILES_OR_EDITOR
+                        },
                         stagedFiles = merged,
+                        stagedBaseShas = mergedBaseShas,
                         sourceLabel = "${merged.size} staged file(s)",
                         unwrappedFolderNote = null,
                         workspaceLoading = false,
@@ -772,10 +831,21 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 bytes = content.toByteArray(Charsets.UTF_8),
                 executableRules = rules,
             )
+            val remoteSha = _uiState.value.remoteTree
+                .firstOrNull { it.path == staged.path && it.type == "blob" }?.sha
             val merged = _uiState.value.stagedFiles + (staged.path to staged)
+            val mergedBaseShas = _uiState.value.stagedBaseShas.toMutableMap().apply {
+                if (!containsKey(staged.path)) put(staged.path, remoteSha)
+            }
             _uiState.update {
                 it.copy(
+                    stagingOrigin = if (it.stagingOrigin == StagingOrigin.FULL_ZIP_IMPORT) {
+                        StagingOrigin.FULL_ZIP_IMPORT
+                    } else {
+                        StagingOrigin.PARTIAL_FILES_OR_EDITOR
+                    },
                     stagedFiles = merged,
+                    stagedBaseShas = mergedBaseShas,
                     explicitDeletions = it.explicitDeletions - staged.path,
                     sourceLabel = "${merged.size} staged file(s)",
                     editorSession = EditorSessionState(
@@ -922,7 +992,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                             _uiState.update { it.copy(branches = updatedBranches) }
                         }
                     }
-                    _uiState.update { it.copy(explicitDeletions = emptySet()) }
+                    _uiState.update { it.copy(explicitDeletions = emptySet(), stagedBaseShas = emptyMap(), stalePaths = emptySet()) }
                     loadRemoteTree(repo, state.selectedBranch)
                     refreshReleasesAndCi()
                 }
@@ -1043,15 +1113,17 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
             _uiState.update { it.copy(diffResult = null) }
             return
         }
-        val effectiveSyncMode = if (state.remoteTreeTruncated) {
-            SyncMode.UPDATE_ONLY
-        } else {
+        val canPrune = !state.remoteTreeTruncated && state.stagingOrigin == StagingOrigin.FULL_ZIP_IMPORT
+        val effectiveSyncMode = if (canPrune) {
             state.repoDefaults.syncMode
+        } else {
+            SyncMode.UPDATE_ONLY
         }
+        val effectiveProtected = (state.repoDefaults.protectedPaths + state.skippedSensitivePaths).distinct()
         val options = DiffOptions(
             syncMode = effectiveSyncMode,
             managedFolders = state.repoDefaults.managedFolders,
-            protectedPaths = state.repoDefaults.protectedPaths,
+            protectedPaths = effectiveProtected,
             executableRules = state.repoDefaults.executableRules,
         )
         val rawResult = TreeDiffEngine.computeDiff(

@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.commitship.app.ui.CommitShipUiState
 import io.commitship.app.ui.PendingSingleFile
+import io.commitship.app.ui.StagingOrigin
 import io.commitship.app.ui.theme.LocalDiffColors
 import io.commitship.app.ui.theme.MonoCodeStyle
 import io.commitship.app.ui.theme.MonoPathStyle
@@ -212,6 +213,35 @@ fun StageDiffScreen(
                 }
             }
 
+            if (uiState.stalePaths.isNotEmpty()) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                        ),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = "Stale edit warning",
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                            Text(
+                                text = "${uiState.stalePaths.size} staged file(s) changed on remote since you edited them and were unchecked to prevent overwriting newer work. Tap each to review its diff.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
+                    }
+                }
+            }
+
             if (uiState.skippedSensitivePaths.isNotEmpty()) {
                 item {
                     val preview = uiState.skippedSensitivePaths.take(4).joinToString(", ")
@@ -316,10 +346,11 @@ fun StageDiffScreen(
 
             // Sync Mode segmented toggle
             item {
-                val effectiveSyncMode = if (uiState.remoteTreeTruncated) {
-                    SyncMode.UPDATE_ONLY
-                } else {
+                val canPrune = !uiState.remoteTreeTruncated && uiState.stagingOrigin == StagingOrigin.FULL_ZIP_IMPORT
+                val effectiveSyncMode = if (canPrune) {
                     uiState.repoDefaults.syncMode
+                } else {
+                    SyncMode.UPDATE_ONLY
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
@@ -345,7 +376,7 @@ fun StageDiffScreen(
                         SegmentedButton(
                             selected = effectiveSyncMode == SyncMode.SYNC_AND_PRUNE,
                             onClick = { onSyncModeChange(SyncMode.SYNC_AND_PRUNE) },
-                            enabled = !uiState.remoteTreeTruncated,
+                            enabled = canPrune,
                             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                         ) {
                             Text("Sync + Prune")
@@ -354,6 +385,12 @@ fun StageDiffScreen(
                     if (effectiveSyncMode == SyncMode.SYNC_AND_PRUNE) {
                         Text(
                             text = "Managed: ${uiState.repoDefaults.managedFolders.joinToString(", ").ifEmpty { "All" }} · Protected: ${uiState.repoDefaults.protectedPaths.joinToString(", ")}",
+                            style = MonoCodeStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (uiState.stagingOrigin == StagingOrigin.PARTIAL_FILES_OR_EDITOR) {
+                        Text(
+                            text = "Sync + Prune is locked to Update Only for single-file and in-app editor edits.",
                             style = MonoCodeStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -400,6 +437,7 @@ fun StageDiffScreen(
                     items(visibleItems, key = { it.path }) { item ->
                         FileDiffRow(
                             item = item,
+                            isStale = item.path in uiState.stalePaths,
                             onToggle = { onToggleInclude(item.path) },
                             onClick = { onOpenDiff(item) },
                         )
@@ -468,6 +506,7 @@ private fun SummaryPill(
 @Composable
 private fun FileDiffRow(
     item: FileDiffItem,
+    isStale: Boolean = false,
     onToggle: () -> Unit,
     onClick: () -> Unit,
 ) {
@@ -536,6 +575,19 @@ private fun FileDiffRow(
                             Text(
                                 text = "755",
                                 color = colors.modeBadgeFg,
+                                style = MonoCodeStyle,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                    if (isStale) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = MaterialTheme.shapes.extraSmall,
+                        ) {
+                            Text(
+                                text = "STALE",
+                                color = MaterialTheme.colorScheme.onErrorContainer,
                                 style = MonoCodeStyle,
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                             )

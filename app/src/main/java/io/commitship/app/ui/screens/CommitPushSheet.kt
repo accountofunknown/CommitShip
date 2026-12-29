@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -62,6 +63,8 @@ fun CommitPushSheet(
     var createNewBranch by remember { mutableStateOf(false) }
     var newBranchName by remember { mutableStateOf("commitship/update") }
     var openPr by remember { mutableStateOf(true) }
+    val deletedCount = selectedItems.count { it.changeType == ChangeType.DELETED }
+    var confirmDeletions by remember(deletedCount) { mutableStateOf(false) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -265,11 +268,37 @@ fun CommitPushSheet(
                             }
                         }
 
+                        if (deletedCount > 0) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                shape = MaterialTheme.shapes.small,
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(
+                                        checked = confirmDeletions,
+                                        onCheckedChange = { confirmDeletions = it },
+                                    )
+                                    Text(
+                                        text = "I confirm deleting $deletedCount file(s) from ${if (createNewBranch) newBranchName else uiState.selectedBranch}.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                    )
+                                }
+                            }
+                        }
+
                         Button(
                             onClick = {
                                 onPush(title, body, createNewBranch, newBranchName, openPr)
                             },
-                            enabled = title.isNotBlank() && (!createNewBranch || newBranchName.isNotBlank()),
+                            enabled = title.isNotBlank() &&
+                                (!createNewBranch || newBranchName.isNotBlank()) &&
+                                (deletedCount == 0 || confirmDeletions),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(if (createNewBranch && openPr) "Push Branch & Open PR" else "Push Atomic Commit")

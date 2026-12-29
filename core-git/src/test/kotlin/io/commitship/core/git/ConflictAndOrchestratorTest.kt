@@ -9,7 +9,6 @@ import io.commitship.core.github.GitHubApiClient
 import io.commitship.core.github.GitHubDataGateway
 import io.commitship.core.github.PullRequestResponse
 import io.commitship.core.github.RemoteTreeSnapshot
-import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.test.runTest
@@ -73,15 +72,15 @@ class ConflictAndOrchestratorTest {
 
         try {
             GitHubApiClient.validateAllowedEndpoint("http", "api.github.com")
-            fail("Expected IOException for plaintext HTTP")
-        } catch (_: IOException) {
+            fail("Expected SecurityException for plaintext HTTP")
+        } catch (_: SecurityException) {
             // expected
         }
 
         try {
             GitHubApiClient.validateAllowedEndpoint("https", "evil.example.com")
-            fail("Expected IOException for non-GitHub host")
-        } catch (_: IOException) {
+            fail("Expected SecurityException for non-GitHub host")
+        } catch (_: SecurityException) {
             // expected
         }
     }

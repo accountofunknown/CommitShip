@@ -175,10 +175,11 @@ private fun RepoCard(
                 )
             }
 
-            if (!repo.description.isNullOrBlank()) {
+            val description = repo.description
+            if (!description.isNullOrBlank()) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = repo.description,
+                    text = description,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,

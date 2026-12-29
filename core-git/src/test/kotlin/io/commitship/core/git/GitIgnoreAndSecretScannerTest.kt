@@ -1,0 +1,99 @@
+package io.commitship.core.git
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GitIgnoreAndSecretScannerTest {
+
+    private fun buildZip(entries: Map<String, ByteArray>): ByteArray {
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zos ->
+            for ((name, data) in entries) {
+                zos.putNextEntry(ZipEntry(name))
+                zos.write(data)
+                zos.closeEntry()
+            }
+        }
+        return baos.toByteArray()
+    }
+
+    @Test
+    fun `GitIgnoreMatcher handles globs directories root-anchors and negation`() {
+        val matcher = GitIgnoreMatcher.parse(
+            """
+            # Comments and blanks are ignored
+            *.log
+            !important.log
+            generated/
+            /root_only.txt
+            """.trimIndent()
+        )
+
+        assertTrue(matcher.isIgnored("debug.log"))
+        assertTrue(matcher.isIgnored("sub/app.log"))
+        assertFalse(matcher.isIgnored("important.log"))
+        assertTrue(matcher.isIgnored("generated/Foo.kt"))
+        assertTrue(matcher.isIgnored("module/generated/Bar.kt"))
+        assertTrue(matcher.isIgnored("root_only.txt"))
+        assertFalse(matcher.isIgnored("nested/root_only.txt"))
+        assertFalse(matcher.isIgnored(".gitignore"))
+    }
+
+    @Test
+    fun `ZipArchiveImporter respects repo gitignore and unwrapSingleTopFolder false`() {
+        val zip = buildZip(
+            mapOf(
+                "docs/guide.md" to "# Guide".toByteArray(),
+                "docs/temp.log" to "ignore me".toByteArray(),
+            )
+        )
+
+        val result = ZipArchiveImporter.importZip(
+            inputStream = ByteArrayInputStream(zip),
+            existingRemoteTopFolders = setOf("app"),
+            unwrapSingleTopFolder = false,
+            repoGitIgnoreContent = "*.log\n",
+        )
+
+        assertNull(result.unwrappedRootFolder)
+        assertEquals("docs", result.candidateTopFolder)
+        assertEquals(setOf("docs/guide.md"), result.files.keys)
+        assertEquals(listOf("docs/temp.log"), result.skippedGitIgnorePaths)
+    }
+
+    @Test
+    fun `SecretContentScanner flags private keys and tokens while allowing normal code`() {
+        val pemFile = ZipArchiveImporter.stageSingleFile(
+            "app/src/Config.kt",
+            "val key = \"-----BEGIN PRIVATE KEY-----\\nabc\"".toByteArray(),
+        )
+        val ghpToken = "ghp_" + "A".repeat(36)
+        val tokenFile = ZipArchiveImporter.stageSingleFile(
+            "app/src/Client.kt",
+            "const val TOKEN = \"$ghpToken\"".toByteArray(),
+        )
+        val cleanFile = ZipArchiveImporter.stageSingleFile(
+            "app/src/Hello.kt",
+            "fun hello() = \"world\"".toByteArray(),
+        )
+
+        val findings = SecretContentScanner.scanAll(
+            mapOf(
+                pemFile.path to pemFile,
+                tokenFile.path to tokenFile,
+                cleanFile.path to cleanFile,
+            )
+        )
+
+        assertEquals(setOf("app/src/Config.kt", "app/src/Client.kt"), findings.keys)
+        assertEquals("Private key PEM block", findings["app/src/Config.kt"])
+        assertEquals("GitHub Personal Access Token", findings["app/src/Client.kt"])
+    }
+}

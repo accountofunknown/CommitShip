@@ -198,4 +198,23 @@ class StagingSafetyTest {
         assertEquals(listOf("app/src/Stale.kt"), deletedPaths)
         assertTrue("app/google-services.json" !in deletedPaths)
     }
+
+    @Test
+    fun `editor save flags and auto-excludes file containing pasted secret token`() {
+        val secretToken = "ghp_" + "Z".repeat(36)
+        val fileWithSecret = ZipArchiveImporter.stageSingleFile(
+            "app/src/Api.kt",
+            "val token = \"$secretToken\"".toByteArray(),
+        )
+        val afterSave = StagingStateReducer.applyEditorSave(
+            state = CommitShipUiState(),
+            stagedFile = fileWithSecret,
+            savedContent = "val token = \"$secretToken\"",
+        )
+
+        assertTrue("app/src/Api.kt" in afterSave.secretContentFindings)
+        assertTrue("app/src/Api.kt" in afterSave.excludedPaths)
+        val diffItem = afterSave.diffResult!!.items.first { it.path == "app/src/Api.kt" }
+        assertFalse(diffItem.included)
+    }
 }

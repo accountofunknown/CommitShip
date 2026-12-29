@@ -4,6 +4,7 @@ import io.commitship.core.git.ChangeType
 import io.commitship.core.git.DiffOptions
 import io.commitship.core.git.FileDiffItem
 import io.commitship.core.git.RemoteTreeEntry
+import io.commitship.core.git.SecretContentScanner
 import io.commitship.core.git.StagedFile
 import io.commitship.core.git.StaleEditDetector
 import io.commitship.core.git.SyncMode
@@ -11,9 +12,8 @@ import io.commitship.core.git.TreeDiffEngine
 import io.commitship.core.git.ZipImportResult
 
 /**
- * Pure, JVM-testable state transitions for staging, stale-edit tracking, post-push cleanup,
- * and Sync + Prune safety guards. Kept free of Android framework dependencies so every rule
- * can be verified directly by `:app:testDebugUnitTest`.
+ * Pure, JVM-testable state transitions for staging, stale-edit tracking, secret content scanning,
+ * post-push cleanup, and Sync + Prune safety guards.
  */
 object StagingStateReducer {
 
@@ -46,8 +46,8 @@ object StagingStateReducer {
     }
 
     /**
-     * Applies a ZIP import to UI state. Always resets `pruneArmedForZip = false` so partial ZIPs
-     * never silently inherit Sync + Prune from an earlier session on the same repository.
+     * Applies a ZIP import to UI state. Always resets `pruneArmedForZip = false`, scans staged
+     * text files for pasted secrets (auto-excluding any flagged files), and protects skipped paths.
      */
     fun applyZipImport(
         state: CommitShipUiState,
@@ -59,10 +59,18 @@ object StagingStateReducer {
             .filter { it.type == "blob" }
             .associate { it.path to it.sha }
         val baseShas = importResult.files.keys.associateWith { path -> remoteShaByPath[path] }
+        val secretFindings = SecretContentScanner.scanAll(importResult.files)
+        val combinedSkipped = (importResult.skippedSensitivePaths + importResult.skippedGitIgnorePaths).distinct()
 
         val snackbarParts = mutableListOf<String>()
+        if (secretFindings.isNotEmpty()) {
+            snackbarParts.add("Flagged ${secretFindings.size} file(s) containing possible secrets — unchecked for review")
+        }
         if (importResult.skippedSensitivePaths.isNotEmpty()) {
             snackbarParts.add("Blocked ${importResult.skippedSensitivePaths.size} sensitive/build file(s)")
+        }
+        if (importResult.skippedGitIgnorePaths.isNotEmpty()) {
+            snackbarParts.add("Skipped ${importResult.skippedGitIgnorePaths.size} .gitignore file(s)")
         }
         if (state.repoDefaults.syncMode == SyncMode.SYNC_AND_PRUNE) {
             snackbarParts.add("Imported in Update Only mode — enable Sync + Prune only for a full snapshot ZIP")
@@ -71,11 +79,13 @@ object StagingStateReducer {
         val updated = state.copy(
             stagingOrigin = StagingOrigin.FULL_ZIP_IMPORT,
             pruneArmedForZip = false,
+            pendingZipUnwrap = null,
             stagedFiles = importResult.files,
             stagedBaseShas = baseShas,
             stalePaths = emptySet(),
-            excludedPaths = emptySet(),
-            skippedSensitivePaths = importResult.skippedSensitivePaths,
+            excludedPaths = secretFindings.keys,
+            skippedSensitivePaths = combinedSkipped,
+            secretContentFindings = secretFindings,
             sourceLabel = "$fileName (${importResult.files.size} files)",
             unwrappedFolderNote = unwrappedNote,
             workspaceLoading = false,
@@ -86,8 +96,7 @@ object StagingStateReducer {
 
     /**
      * Stages edits saved from the in-app code editor, preserving the base SHA recorded when the
-     * file was opened (not the latest remote SHA after an intervening refresh). If the remote
-     * version has already moved since open, flags the file as stale and unchecks it immediately.
+     * file was opened and scanning content for accidentally pasted secrets.
      */
     fun applyEditorSave(
         state: CommitShipUiState,
@@ -105,8 +114,24 @@ object StagingStateReducer {
         val mergedFiles = state.stagedFiles + (path to stagedFile)
         val mergedBaseShas = state.stagedBaseShas + (path to baseShaForPath)
         val detectedStale = StaleEditDetector.detectStalePaths(mergedBaseShas, state.remoteTree)
+        val secretLabel = SecretContentScanner.scanFile(stagedFile)
+        val updatedSecrets = if (secretLabel != null) {
+            state.secretContentFindings + (path to secretLabel)
+        } else {
+            state.secretContentFindings - path
+        }
         val isPathStale = path in detectedStale
-        val updatedExcluded = if (isPathStale) state.excludedPaths + path else state.excludedPaths
+        val updatedExcluded = if (isPathStale || secretLabel != null) {
+            state.excludedPaths + path
+        } else {
+            state.excludedPaths
+        }
+
+        val snackbar = when {
+            secretLabel != null -> "Staged $path, but detected $secretLabel — unchecked for review"
+            isPathStale -> "Staged $path, but remote changed since you opened it — unchecked for review"
+            else -> "Staged edits to $path"
+        }
 
         val updated = state.copy(
             stagingOrigin = if (state.stagingOrigin == StagingOrigin.FULL_ZIP_IMPORT) {
@@ -117,6 +142,7 @@ object StagingStateReducer {
             stagedFiles = mergedFiles,
             stagedBaseShas = mergedBaseShas,
             stalePaths = detectedStale,
+            secretContentFindings = updatedSecrets,
             excludedPaths = updatedExcluded,
             explicitDeletions = state.explicitDeletions - path,
             sourceLabel = "${mergedFiles.size} staged file(s)",
@@ -126,11 +152,7 @@ object StagingStateReducer {
                 openedBaseSha = baseShaForPath,
                 loading = false,
             ),
-            snackbarMessage = if (isPathStale) {
-                "Staged $path, but remote changed since you opened it — unchecked for review"
-            } else {
-                "Staged edits to $path"
-            },
+            snackbarMessage = snackbar,
         )
         return recomputeDiff(updated)
     }
@@ -150,6 +172,7 @@ object StagingStateReducer {
         val remainingDeletions = state.explicitDeletions - pushedPaths
         val remainingExcluded = state.excludedPaths - pushedPaths
         val remainingStale = state.stalePaths - pushedPaths
+        val remainingSecrets = state.secretContentFindings - pushedPaths
         val stagingEmpty = remainingStaged.isEmpty() && remainingDeletions.isEmpty()
 
         val updated = state.copy(
@@ -158,6 +181,7 @@ object StagingStateReducer {
             explicitDeletions = remainingDeletions,
             excludedPaths = remainingExcluded,
             stalePaths = remainingStale,
+            secretContentFindings = remainingSecrets,
             stagingOrigin = if (stagingEmpty) StagingOrigin.NONE else state.stagingOrigin,
             pruneArmedForZip = if (stagingEmpty) false else state.pruneArmedForZip,
             skippedSensitivePaths = if (stagingEmpty) emptyList() else state.skippedSensitivePaths,

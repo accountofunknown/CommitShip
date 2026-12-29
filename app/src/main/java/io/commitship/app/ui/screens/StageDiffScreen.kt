@@ -77,6 +77,8 @@ fun StageDiffScreen(
     onSelectBranch: (String) -> Unit,
     onRefreshTree: () -> Unit,
     onImportZip: (Uri) -> Unit,
+    onConfirmZipUnwrap: (Boolean) -> Unit,
+    onDismissZipUnwrap: () -> Unit,
     onPickSingleFiles: (List<Uri>) -> Unit,
     onConfirmSingleFiles: (List<PendingSingleFile>) -> Unit,
     onDismissSingleFiles: () -> Unit,
@@ -206,6 +208,37 @@ fun StageDiffScreen(
                             )
                             Text(
                                 text = "GitHub truncated this repository's recursive tree. Sync + Prune is disabled to protect untracked remote files.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (uiState.secretContentFindings.isNotEmpty()) {
+                item {
+                    val preview = uiState.secretContentFindings.entries.take(3)
+                        .joinToString("; ") { (p, label) -> "$p ($label)" }
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                        ),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = "Secret content warning",
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                            Text(
+                                text = "Possible secret detected in ${uiState.secretContentFindings.size} file(s) and unchecked: $preview",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer,
                             )
@@ -500,6 +533,43 @@ fun StageDiffScreen(
                 }
             }
         }
+    }
+
+    uiState.pendingZipUnwrap?.let { pending ->
+        AlertDialog(
+            onDismissRequest = onDismissZipUnwrap,
+            title = { Text("Unwrap '${pending.candidateFolder}/'?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Every file in ${pending.fileName} is inside '${pending.candidateFolder}/', which doesn't exist in this repo yet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (pending.samplePaths.isNotEmpty()) {
+                        val keepPreview = pending.samplePaths.joinToString("
+") { "  • $it" }
+                        val unwrapPreview = pending.samplePaths.joinToString("
+") {
+                            "  • ${it.removePrefix("${pending.candidateFolder}/")}"
+                        }
+                        Text("Keep folder:
+$keepPreview", style = MonoCodeStyle)
+                        Text("Unwrap folder:
+$unwrapPreview", style = MonoCodeStyle)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { onConfirmZipUnwrap(true) }) {
+                    Text("Unwrap ${pending.candidateFolder}/")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { onConfirmZipUnwrap(false) }) {
+                    Text("Keep folder")
+                }
+            },
+        )
     }
 
     if (uiState.pendingSingleFiles.isNotEmpty()) {

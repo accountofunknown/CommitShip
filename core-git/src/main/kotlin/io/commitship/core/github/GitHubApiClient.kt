@@ -107,8 +107,28 @@ class GitHubApiClient(
     suspend fun listRepos(page: Int = 1, perPage: Int = 100): List<GitHubRepo> =
         getJson("$BASE_URL/user/repos?sort=updated&direction=desc&affiliation=owner,collaborator,organization_member&per_page=$perPage&page=$page")
 
-    suspend fun listBranches(owner: String, repo: String, perPage: Int = 100): List<GitHubBranch> =
-        getJson("$BASE_URL/repos/${enc(owner)}/${enc(repo)}/branches?per_page=$perPage")
+    suspend fun listAllRepos(maxPages: Int = 5, perPage: Int = 100): List<GitHubRepo> {
+        val all = mutableListOf<GitHubRepo>()
+        for (page in 1..maxPages) {
+            val batch = listRepos(page = page, perPage = perPage)
+            all.addAll(batch)
+            if (batch.size < perPage) break
+        }
+        return all
+    }
+
+    suspend fun listBranches(owner: String, repo: String, page: Int = 1, perPage: Int = 100): List<GitHubBranch> =
+        getJson("$BASE_URL/repos/${enc(owner)}/${enc(repo)}/branches?per_page=$perPage&page=$page")
+
+    suspend fun listAllBranches(owner: String, repo: String, maxPages: Int = 5, perPage: Int = 100): List<GitHubBranch> {
+        val all = mutableListOf<GitHubBranch>()
+        for (page in 1..maxPages) {
+            val batch = listBranches(owner = owner, repo = repo, page = page, perPage = perPage)
+            all.addAll(batch)
+            if (batch.size < perPage) break
+        }
+        return all
+    }
 
     override suspend fun getBranchHeadSha(owner: String, repo: String, branch: String): String {
         val ref = getJson<GitRefResponse>(

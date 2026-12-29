@@ -8,9 +8,9 @@ import io.commitship.core.git.RemoteTreeEntry
 import io.commitship.core.git.StagedFile
 import io.commitship.core.git.TreeDiffResult
 import io.commitship.core.git.UnifiedDiffResult
+import io.commitship.core.github.AtomicCommitOutcome
 import io.commitship.core.github.CommitListItem
 import io.commitship.core.github.CommitStage
-import io.commitship.core.github.AtomicCommitOutcome
 import io.commitship.core.github.GitHubBranch
 import io.commitship.core.github.GitHubRelease
 import io.commitship.core.github.GitHubRepo
@@ -35,6 +35,13 @@ data class PendingSingleFile(
     val uri: Uri,
     val displayName: String,
     val targetRepoPath: String,
+)
+
+data class PendingZipUnwrap(
+    val uri: Uri,
+    val fileName: String,
+    val candidateFolder: String,
+    val samplePaths: List<String>,
 )
 
 data class EditorSessionState(
@@ -88,6 +95,7 @@ data class CommitShipUiState(
     val sourceLabel: String? = null,
     val unwrappedFolderNote: String? = null,
     val skippedSensitivePaths: List<String> = emptyList(),
+    val secretContentFindings: Map<String, String> = emptyMap(),
     val stagingOrigin: StagingOrigin = StagingOrigin.NONE,
     val pruneArmedForZip: Boolean = false,
     val stagedFiles: Map<String, StagedFile> = emptyMap(),
@@ -101,6 +109,7 @@ data class CommitShipUiState(
     val zenMode: Boolean = false,
     val diffResult: TreeDiffResult? = null,
     val pendingSingleFiles: List<PendingSingleFile> = emptyList(),
+    val pendingZipUnwrap: PendingZipUnwrap? = null,
     val diffViewer: DiffViewerState? = null,
     // Commit sheet
     val commitSheet: CommitSheetState = CommitSheetState(),

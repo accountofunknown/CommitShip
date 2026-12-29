@@ -36,8 +36,10 @@ data class StagedFile(
 data class ZipImportResult(
     val files: Map<String, StagedFile>,
     val unwrappedRootFolder: String?,
+    val candidateTopFolder: String? = null,
     val ignoredCount: Int,
     val skippedSensitivePaths: List<String> = emptyList(),
+    val skippedGitIgnorePaths: List<String> = emptyList(),
 )
 
 /**
@@ -105,13 +107,16 @@ object ZipArchiveImporter {
         inputStream: InputStream,
         executableRules: List<String> = DEFAULT_EXECUTABLE_RULES,
         existingRemoteTopFolders: Set<String> = emptySet(),
+        unwrapSingleTopFolder: Boolean = true,
         blockSensitiveFiles: Boolean = true,
+        repoGitIgnoreContent: String? = null,
         maxEntries: Int = DEFAULT_MAX_ENTRIES,
         maxTotalBytes: Long = DEFAULT_MAX_TOTAL_BYTES,
         maxSingleFileBytes: Long = DEFAULT_MAX_SINGLE_FILE_BYTES,
     ): ZipImportResult {
         val rawFiles = linkedMapOf<String, ByteArray>()
         val skippedSensitive = mutableListOf<String>()
+        val skippedGitIgnore = mutableListOf<String>()
         var ignoredCount = 0
         var entryCount = 0
         var totalBytes = 0L
@@ -167,10 +172,18 @@ object ZipArchiveImporter {
             }
         }
 
-        val candidateRoot = detectSingleTopFolder(rawFiles.keys)
+        val detectedTop = detectSingleTopFolder(rawFiles.keys)
         // Never unwrap if the single top folder already exists as a directory in the target repo
         // (e.g. a partial ZIP containing only `app/src/...` must NOT strip `app/`).
-        val commonRoot = candidateRoot?.takeUnless { it in existingRemoteTopFolders }
+        val unwrappableRoot = detectedTop?.takeUnless { it in existingRemoteTopFolders }
+        val commonRoot = if (unwrapSingleTopFolder) unwrappableRoot else null
+
+        val zipGitIgnoreKey = if (commonRoot != null) "$commonRoot/.gitignore" else ".gitignore"
+        val zipGitIgnoreContent = rawFiles[zipGitIgnoreKey]?.let { bytes ->
+            if (UnifiedDiffGenerator.isBinary(bytes)) null else bytes.decodeToString()
+        }
+        val gitIgnoreMatcher = GitIgnoreMatcher.parse(repoGitIgnoreContent, zipGitIgnoreContent)
+
         val staged = linkedMapOf<String, StagedFile>()
 
         for ((path, bytes) in rawFiles) {
@@ -187,6 +200,11 @@ object ZipArchiveImporter {
                 skippedSensitive.add(finalPath)
                 continue
             }
+            if (gitIgnoreMatcher.isIgnored(finalPath)) {
+                skippedGitIgnore.add(finalPath)
+                ignoredCount++
+                continue
+            }
             staged[finalPath] = StagedFile(
                 path = finalPath,
                 content = bytes,
@@ -198,8 +216,10 @@ object ZipArchiveImporter {
         return ZipImportResult(
             files = staged,
             unwrappedRootFolder = commonRoot,
+            candidateTopFolder = unwrappableRoot,
             ignoredCount = ignoredCount,
             skippedSensitivePaths = skippedSensitive,
+            skippedGitIgnorePaths = skippedGitIgnore,
         )
     }
 

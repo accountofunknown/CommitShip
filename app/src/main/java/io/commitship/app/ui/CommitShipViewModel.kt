@@ -26,6 +26,7 @@ import io.commitship.core.github.AtomicCommitRequest
 import io.commitship.core.github.CommitStage
 import io.commitship.core.github.CreateReleaseRequest
 import io.commitship.core.github.GitHubApiClient
+import io.commitship.core.github.GitHubExtendedApi
 import io.commitship.core.github.GitHubRepo
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -52,6 +53,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
     private val draftMutex = Mutex()
     private var editorDraftSaveJob: Job? = null
     private val api = GitHubApiClient(tokenProvider = { tokenStore.getToken() })
+    private val extApi = GitHubExtendedApi(api)
     private val orchestrator = AtomicCommitOrchestrator(api)
 
     private val blobCache = HashMap<String, ByteArray>()
@@ -66,6 +68,18 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         )
     )
     val uiState: StateFlow<CommitShipUiState> = _uiState.asStateFlow()
+
+    val hub = GitHubHubController(
+        scope = viewModelScope,
+        api = api,
+        extApi = extApi,
+        currentRepo = { _uiState.value.selectedRepo },
+        currentBranch = { _uiState.value.selectedBranch },
+        onSnackbar = { msg -> _uiState.update { it.copy(snackbarMessage = msg) } },
+        onRefreshRepos = { refreshAccountAndRepos() },
+        onRefreshBranchesAndTree = { loadWorkspaceForCurrentRepo() },
+        onRefreshReleasesAndCi = { refreshReleasesAndCi() },
+    )
 
     init {
         if (tokenStore.hasToken()) {
@@ -85,8 +99,15 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
 
     fun setActiveTab(tab: AppTab) {
         _uiState.update { it.copy(activeTab = tab) }
-        if (tab == AppTab.RELEASES_CI && _uiState.value.selectedRepo != null) {
-            refreshReleasesAndCi()
+        if (_uiState.value.selectedRepo != null) {
+            when (tab) {
+                AppTab.RELEASES_CI -> {
+                    refreshReleasesAndCi()
+                    hub.refreshWorkflows()
+                }
+                AppTab.HUB -> hub.refreshActiveSection()
+                else -> Unit
+            }
         }
     }
 
@@ -138,6 +159,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         releasesJob?.cancel()
         tokenStore.clearToken()
         blobCache.clear()
+        hub.resetAll()
         viewModelScope.launch(Dispatchers.IO) { draftMutex.withLock { draftStore.clearAllDrafts() } }
         _uiState.update {
             CommitShipUiState(
@@ -237,6 +259,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
             )
         }
         restoreStagingDraftAsync(repo.fullName, defaults.targetBranch)
+        hub.resetForRepoChange()
         loadWorkspaceForCurrentRepo()
         refreshReleasesAndCi()
     }

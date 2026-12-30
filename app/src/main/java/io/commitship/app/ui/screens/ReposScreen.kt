@@ -18,10 +18,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,8 +33,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,7 +58,9 @@ fun ReposScreen(
     onSearchChange: (String) -> Unit,
     onRefresh: () -> Unit,
     onSelectRepo: (GitHubRepo) -> Unit,
+    onCreateRepo: (name: String, description: String, isPrivate: Boolean, autoInit: Boolean) -> Unit,
 ) {
+    var showCreateRepoDialog by remember { mutableStateOf(false) }
     val filtered = uiState.repos.filter { repo ->
         val q = uiState.repoSearchQuery.trim()
         q.isEmpty() ||
@@ -77,6 +88,12 @@ fun ReposScreen(
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
             )
             Spacer(Modifier.width(8.dp))
+            IconButton(
+                onClick = { showCreateRepoDialog = true },
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Create repository")
+            }
             IconButton(
                 onClick = onRefresh,
                 modifier = Modifier.size(48.dp),
@@ -116,6 +133,62 @@ fun ReposScreen(
                 }
             }
         }
+    }
+    if (showCreateRepoDialog) {
+        var name by remember { mutableStateOf("") }
+        var description by remember { mutableStateOf("") }
+        var isPrivate by remember { mutableStateOf(true) }
+        var autoInit by remember { mutableStateOf(true) }
+        AlertDialog(
+            onDismissRequest = { showCreateRepoDialog = false },
+            title = { Text("Create Repository") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Repository name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = description,
+                        onValueChange = { description = it },
+                        label = { Text("Description (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Private repository")
+                        Switch(checked = isPrivate, onCheckedChange = { isPrivate = it })
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Initialize with README")
+                        Switch(checked = autoInit, onCheckedChange = { autoInit = it })
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onCreateRepo(name, description, isPrivate, autoInit)
+                        showCreateRepoDialog = false
+                    },
+                    enabled = name.isNotBlank(),
+                ) { Text("Create") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateRepoDialog = false }) { Text("Cancel") }
+            },
+        )
     }
 }
 

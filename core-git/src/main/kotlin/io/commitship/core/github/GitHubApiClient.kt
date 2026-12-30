@@ -312,26 +312,76 @@ class GitHubApiClient(
         "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/actions/runs?per_page=$perPage"
     ).workflowRuns
 
-    private suspend inline fun <reified T> getJson(url: String): T = withContext(Dispatchers.IO) {
+    internal suspend inline fun <reified T> getJson(url: String): T = withContext(Dispatchers.IO) {
         val req = Request.Builder().url(url).get().build()
         executeAndDecode(req)
     }
 
-    private suspend inline fun <reified Req, reified Res> postJson(url: String, payload: Req): Res =
+    internal suspend inline fun <reified Req, reified Res> postJson(url: String, payload: Req): Res =
         withContext(Dispatchers.IO) {
             val body = json.encodeToString(payload).toRequestBody(JSON_MEDIA_TYPE)
             val req = Request.Builder().url(url).post(body).build()
             executeAndDecode(req)
         }
 
-    private suspend inline fun <reified Req, reified Res> patchJson(url: String, payload: Req): Res =
+    internal suspend inline fun <reified Req, reified Res> putJson(url: String, payload: Req): Res =
+        withContext(Dispatchers.IO) {
+            val body = json.encodeToString(payload).toRequestBody(JSON_MEDIA_TYPE)
+            val req = Request.Builder().url(url).put(body).build()
+            executeAndDecode(req)
+        }
+
+    internal suspend inline fun <reified Req, reified Res> patchJson(url: String, payload: Req): Res =
         withContext(Dispatchers.IO) {
             val body = json.encodeToString(payload).toRequestBody(JSON_MEDIA_TYPE)
             val req = Request.Builder().url(url).patch(body).build()
             executeAndDecode(req)
         }
 
-    private inline fun <reified T> executeAndDecode(request: Request): T {
+    internal suspend fun sendNoContent(method: String, url: String, jsonBody: String? = null) =
+        withContext(Dispatchers.IO) {
+            val builder = Request.Builder().url(url)
+            val body = jsonBody?.toRequestBody(JSON_MEDIA_TYPE)
+                ?: if (method == "POST" || method == "PUT" || method == "PATCH") {
+                    "".toRequestBody(JSON_MEDIA_TYPE)
+                } else {
+                    null
+                }
+            builder.method(method, body)
+            client.newCall(builder.build()).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val parsedError = runCatching {
+                        json.decodeFromString<GitHubErrorBody>(raw).message
+                    }.getOrNull()
+                    val msg = parsedError ?: response.message.ifBlank { "HTTP ${response.code}" }
+                    throw GitHubApiException(response.code, msg)
+                }
+            }
+        }
+
+    internal suspend fun checkStatus(url: String): Int = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url(url).get().build()
+        client.newCall(req).execute().use { it.code }
+    }
+
+    internal suspend fun postRawJson(url: String, rawJson: String): String = withContext(Dispatchers.IO) {
+        val body = rawJson.toRequestBody(JSON_MEDIA_TYPE)
+        val req = Request.Builder().url(url).post(body).build()
+        client.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val parsedError = runCatching {
+                    json.decodeFromString<GitHubErrorBody>(raw).message
+                }.getOrNull()
+                val msg = parsedError ?: response.message.ifBlank { "HTTP ${response.code}" }
+                throw GitHubApiException(response.code, msg)
+            }
+            raw
+        }
+    }
+
+    internal inline fun <reified T> executeAndDecode(request: Request): T {
         client.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
@@ -345,17 +395,17 @@ class GitHubApiClient(
         }
     }
 
-    private fun enc(segment: String): String =
+    internal fun enc(segment: String): String =
         URLEncoder.encode(segment, "UTF-8").replace("+", "%20")
 
-    private fun encPath(path: String): String =
+    internal fun encPath(path: String): String =
         path.split('/').joinToString("/") { enc(it) }
 
     companion object {
         const val ALLOWED_HOST = "api.github.com"
         const val BASE_URL = "https://$ALLOWED_HOST"
         private const val API_VERSION = "2022-11-28"
-        private const val USER_AGENT = "CommitShip-Android/1.0.0"
+        private const val USER_AGENT = "CommitShip-Android/2.0.0"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
         fun validateAllowedEndpoint(scheme: String, host: String) {

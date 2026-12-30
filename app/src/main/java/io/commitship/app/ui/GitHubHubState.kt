@@ -1,0 +1,85 @@
+package io.commitship.app.ui
+
+import io.commitship.core.github.CommitDetailResponse
+import io.commitship.core.github.CommitFileChange
+import io.commitship.core.github.CompareCommitsResponse
+import io.commitship.core.github.DiscussionItem
+import io.commitship.core.github.GitHubIssueItem
+import io.commitship.core.github.GitHubNotificationItem
+import io.commitship.core.github.GitHubPullRequestItem
+import io.commitship.core.github.GitHubRepoDetail
+import io.commitship.core.github.IssueCommentItem
+import io.commitship.core.github.RepoCollaborator
+import io.commitship.core.github.RepoWorkflowItem
+import io.commitship.core.github.WorkflowArtifactItem
+import io.commitship.core.github.WorkflowJobItem
+import io.commitship.core.github.WorkflowRun
+
+enum class HubSection(val label: String) {
+    BRANCHES_COMMITS("Git"),
+    PULL_REQUESTS("PRs"),
+    ISSUES("Issues"),
+    DISCUSSIONS("Discussions"),
+    REPO_TEAM("Repo"),
+}
+
+data class PullRequestDetailState(
+    val pr: GitHubPullRequestItem,
+    val loading: Boolean = false,
+    val files: List<CommitFileChange> = emptyList(),
+    val comments: List<IssueCommentItem> = emptyList(),
+    val actionBusy: Boolean = false,
+)
+
+data class IssueDetailState(
+    val issue: GitHubIssueItem,
+    val loading: Boolean = false,
+    val comments: List<IssueCommentItem> = emptyList(),
+    val actionBusy: Boolean = false,
+)
+
+data class WorkflowRunInspectorState(
+    val run: WorkflowRun,
+    val loading: Boolean = false,
+    val jobs: List<WorkflowJobItem> = emptyList(),
+    val artifacts: List<WorkflowArtifactItem> = emptyList(),
+    val actionBusy: Boolean = false,
+)
+
+data class GitHubHubState(
+    val activeSection: HubSection = HubSection.BRANCHES_COMMITS,
+    val loading: Boolean = false,
+    val actionBusy: Boolean = false,
+    // Pull Requests
+    val prFilterState: String = "open",
+    val pullRequests: List<GitHubPullRequestItem> = emptyList(),
+    val selectedPrDetail: PullRequestDetailState? = null,
+    // Issues
+    val issueFilterState: String = "open",
+    val issues: List<GitHubIssueItem> = emptyList(),
+    val selectedIssueDetail: IssueDetailState? = null,
+    // Discussions
+    val discussions: List<DiscussionItem> = emptyList(),
+    val discussionsMessage: String? = null,
+    // Repo Details & Collaborators
+    val repoDetail: GitHubRepoDetail? = null,
+    val isStarred: Boolean = false,
+    val collaborators: List<RepoCollaborator> = emptyList(),
+    val collaboratorsMessage: String? = null,
+    // Git Compare & Commit Detail
+    val compareResult: CompareCommitsResponse? = null,
+    val compareBase: String? = null,
+    val compareHead: String? = null,
+    val commitDetail: CommitDetailResponse? = null,
+    val commitDetailLoading: Boolean = false,
+    // Workflows & Run Inspector (shared with Releases & CI tab)
+    val workflows: List<RepoWorkflowItem> = emptyList(),
+    val runInspector: WorkflowRunInspectorState? = null,
+    // Notifications Inbox
+    val showNotifications: Boolean = false,
+    val notificationsLoading: Boolean = false,
+    val showAllNotifications: Boolean = false,
+    val notifications: List<GitHubNotificationItem> = emptyList(),
+) {
+    val unreadNotificationCount: Int get() = notifications.count { it.unread }
+}

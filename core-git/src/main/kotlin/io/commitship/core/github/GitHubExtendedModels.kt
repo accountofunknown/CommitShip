@@ -1,0 +1,316 @@
+package io.commitship.core.github
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+
+// --- Repository Management & Permissions ---
+
+@Serializable
+data class CreateRepoRequest(
+    val name: String,
+    val description: String = "",
+    @SerialName("private") val isPrivate: Boolean = true,
+    @SerialName("auto_init") val autoInit: Boolean = true,
+)
+
+@Serializable
+data class RepoLicenseInfo(
+    val key: String = "",
+    val name: String = "",
+    @SerialName("spdx_id") val spdxId: String? = null,
+)
+
+@Serializable
+data class RepoPermissionsInfo(
+    val admin: Boolean = false,
+    val maintain: Boolean = false,
+    val push: Boolean = false,
+    val triage: Boolean = false,
+    val pull: Boolean = false,
+)
+
+@Serializable
+data class GitHubRepoDetail(
+    val id: Long,
+    val name: String,
+    @SerialName("full_name") val fullName: String,
+    val owner: GitHubOwner,
+    @SerialName("private") val isPrivate: Boolean = false,
+    val description: String? = null,
+    @SerialName("default_branch") val defaultBranch: String = "main",
+    @SerialName("html_url") val htmlUrl: String = "",
+    @SerialName("stargazers_count") val stargazersCount: Int = 0,
+    @SerialName("forks_count") val forksCount: Int = 0,
+    @SerialName("open_issues_count") val openIssuesCount: Int = 0,
+    val language: String? = null,
+    val topics: List<String> = emptyList(),
+    val license: RepoLicenseInfo? = null,
+    val permissions: RepoPermissionsInfo? = null,
+    val archived: Boolean = false,
+    val fork: Boolean = false,
+    @SerialName("has_issues") val hasIssues: Boolean = true,
+    @SerialName("has_discussions") val hasDiscussions: Boolean = false,
+)
+
+@Serializable
+data class RepoCollaborator(
+    val id: Long = 0L,
+    val login: String,
+    @SerialName("role_name") val roleName: String? = null,
+    val permissions: RepoPermissionsInfo? = null,
+)
+
+// --- Commit Detail & Branch Compare / Merge ---
+
+@Serializable
+data class CommitFileChange(
+    val filename: String,
+    val status: String = "modified",
+    val additions: Int = 0,
+    val deletions: Int = 0,
+    val changes: Int = 0,
+    val patch: String? = null,
+)
+
+@Serializable
+data class CommitStats(
+    val total: Int = 0,
+    val additions: Int = 0,
+    val deletions: Int = 0,
+)
+
+@Serializable
+data class CommitDetailResponse(
+    val sha: String,
+    val commit: CommitSummary,
+    @SerialName("html_url") val htmlUrl: String = "",
+    val stats: CommitStats = CommitStats(),
+    val files: List<CommitFileChange> = emptyList(),
+)
+
+@Serializable
+data class CompareCommitsResponse(
+    val status: String = "",
+    @SerialName("ahead_by") val aheadBy: Int = 0,
+    @SerialName("behind_by") val behindBy: Int = 0,
+    @SerialName("total_commits") val totalCommits: Int = 0,
+    @SerialName("html_url") val htmlUrl: String = "",
+    val commits: List<CommitListItem> = emptyList(),
+    val files: List<CommitFileChange> = emptyList(),
+)
+
+@Serializable
+data class MergeBranchRequest(
+    val base: String,
+    val head: String,
+    @SerialName("commit_message") val commitMessage: String? = null,
+)
+
+@Serializable
+data class MergeBranchResponse(
+    val sha: String = "",
+    @SerialName("html_url") val htmlUrl: String = "",
+)
+
+// --- Issues & Comments ---
+
+@Serializable
+data class GitHubLabel(
+    val name: String,
+    val color: String = "6e7781",
+)
+
+@Serializable
+data class GitHubIssueItem(
+    val id: Long = 0L,
+    val number: Int,
+    val title: String,
+    val state: String = "open",
+    val body: String? = null,
+    val user: GitHubOwner? = null,
+    val labels: List<GitHubLabel> = emptyList(),
+    val comments: Int = 0,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("html_url") val htmlUrl: String = "",
+    @SerialName("pull_request") val pullRequest: JsonElement? = null,
+) {
+    val isPullRequest: Boolean get() = pullRequest != null
+}
+
+@Serializable
+data class CreateIssueRequest(
+    val title: String,
+    val body: String = "",
+    val labels: List<String> = emptyList(),
+)
+
+@Serializable
+data class UpdateIssueStateRequest(
+    val state: String,
+)
+
+@Serializable
+data class IssueCommentItem(
+    val id: Long = 0L,
+    val body: String = "",
+    val user: GitHubOwner? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("html_url") val htmlUrl: String = "",
+)
+
+@Serializable
+data class CreateCommentRequest(
+    val body: String,
+)
+
+// --- Pull Requests & Reviews ---
+
+@Serializable
+data class PullRequestBranchRef(
+    val ref: String = "",
+    val sha: String = "",
+    val label: String = "",
+)
+
+@Serializable
+data class GitHubPullRequestItem(
+    val id: Long = 0L,
+    val number: Int,
+    val title: String,
+    val state: String = "open",
+    val body: String? = null,
+    val draft: Boolean = false,
+    val merged: Boolean = false,
+    val mergeable: Boolean? = null,
+    val user: GitHubOwner? = null,
+    val head: PullRequestBranchRef = PullRequestBranchRef(),
+    val base: PullRequestBranchRef = PullRequestBranchRef(),
+    val labels: List<GitHubLabel> = emptyList(),
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("html_url") val htmlUrl: String = "",
+)
+
+@Serializable
+data class CreatePullRequestReviewRequest(
+    val event: String, // APPROVE, REQUEST_CHANGES, COMMENT
+    val body: String = "",
+)
+
+@Serializable
+data class PullRequestReviewResponse(
+    val id: Long = 0L,
+    val state: String = "",
+)
+
+@Serializable
+data class MergePullRequestRequest(
+    @SerialName("commit_title") val commitTitle: String? = null,
+    @SerialName("merge_method") val mergeMethod: String = "squash", // merge, squash, rebase
+)
+
+@Serializable
+data class MergePullRequestResponse(
+    val sha: String = "",
+    val merged: Boolean = false,
+    val message: String = "",
+)
+
+// --- GitHub Actions Workflows, Jobs & Artifacts ---
+
+@Serializable
+data class RepoWorkflowItem(
+    val id: Long,
+    val name: String,
+    val path: String = "",
+    val state: String = "active",
+    @SerialName("html_url") val htmlUrl: String = "",
+)
+
+@Serializable
+data class RepoWorkflowsResponse(
+    val workflows: List<RepoWorkflowItem> = emptyList(),
+)
+
+@Serializable
+data class DispatchWorkflowRequest(
+    val ref: String,
+)
+
+@Serializable
+data class WorkflowStepItem(
+    val name: String,
+    val status: String = "",
+    val conclusion: String? = null,
+    val number: Int = 0,
+)
+
+@Serializable
+data class WorkflowJobItem(
+    val id: Long,
+    val name: String,
+    val status: String = "",
+    val conclusion: String? = null,
+    @SerialName("html_url") val htmlUrl: String = "",
+    val steps: List<WorkflowStepItem> = emptyList(),
+)
+
+@Serializable
+data class WorkflowJobsResponse(
+    val jobs: List<WorkflowJobItem> = emptyList(),
+)
+
+@Serializable
+data class WorkflowArtifactItem(
+    val id: Long,
+    val name: String,
+    @SerialName("size_in_bytes") val sizeInBytes: Long = 0L,
+    val expired: Boolean = false,
+    @SerialName("created_at") val createdAt: String? = null,
+)
+
+@Serializable
+data class WorkflowArtifactsResponse(
+    val artifacts: List<WorkflowArtifactItem> = emptyList(),
+)
+
+// --- GitHub Discussions (GraphQL) ---
+
+@Serializable
+data class DiscussionItem(
+    val number: Int,
+    val title: String,
+    val bodyText: String = "",
+    val authorLogin: String = "",
+    val categoryName: String = "",
+    val commentCount: Int = 0,
+    val createdAt: String = "",
+    val url: String = "",
+)
+
+// --- GitHub Notifications ---
+
+@Serializable
+data class NotificationSubject(
+    val title: String = "",
+    val type: String = "",
+    val url: String? = null,
+)
+
+@Serializable
+data class NotificationRepo(
+    @SerialName("full_name") val fullName: String = "",
+    @SerialName("html_url") val htmlUrl: String = "",
+)
+
+@Serializable
+data class GitHubNotificationItem(
+    val id: String,
+    val unread: Boolean = false,
+    val reason: String = "",
+    @SerialName("updated_at") val updatedAt: String? = null,
+    val subject: NotificationSubject = NotificationSubject(),
+    val repository: NotificationRepo = NotificationRepo(),
+)

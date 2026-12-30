@@ -14,6 +14,8 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Difference
 import androidx.compose.material.icons.filled.FolderCopy
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Settings
@@ -32,6 +34,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +46,9 @@ import io.commitship.app.data.ThemePreference
 import io.commitship.app.ui.screens.CommitPushSheet
 import io.commitship.app.ui.screens.DiffViewerSheet
 import io.commitship.app.ui.screens.EditorScreen
+import io.commitship.app.ui.screens.GitHubHubScreen
+import io.commitship.app.ui.screens.NotificationsSheet
+import io.commitship.app.ui.screens.WorkflowRunDetailSheet
 import io.commitship.app.ui.screens.ReleasesCiScreen
 import io.commitship.app.ui.screens.ReposScreen
 import io.commitship.app.ui.screens.SettingsAuthScreen
@@ -54,6 +61,7 @@ fun CommitShipApp(
     viewModel: CommitShipViewModel,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
+    val hubState by viewModel.hub.state.collectAsState()
     val context = LocalContext.current
 
     LaunchedEffect(uiState.snackbarMessage) {
@@ -127,6 +135,14 @@ fun CommitShipApp(
                     }
                 },
                 actions = {
+                    if (uiState.hasToken) {
+                        IconButton(onClick = { viewModel.hub.openNotifications(true) }) {
+                            Icon(
+                                imageVector = Icons.Default.Notifications,
+                                contentDescription = "GitHub notifications",
+                            )
+                        }
+                    }
                     IconButton(onClick = viewModel::cycleTheme) {
                         Icon(
                             imageVector = if (uiState.themePreference == ThemePreference.DARK) {
@@ -166,13 +182,19 @@ fun CommitShipApp(
                     selected = uiState.activeTab == AppTab.STAGE_DIFF,
                     onClick = { viewModel.setActiveTab(AppTab.STAGE_DIFF) },
                     icon = { Icon(Icons.Default.Difference, contentDescription = null) },
-                    label = { Text("Stage & Diff") },
+                    label = { Text("Stage") },
+                )
+                NavigationBarItem(
+                    selected = uiState.activeTab == AppTab.HUB,
+                    onClick = { viewModel.setActiveTab(AppTab.HUB) },
+                    icon = { Icon(Icons.Default.Hub, contentDescription = null) },
+                    label = { Text("Hub") },
                 )
                 NavigationBarItem(
                     selected = uiState.activeTab == AppTab.RELEASES_CI,
                     onClick = { viewModel.setActiveTab(AppTab.RELEASES_CI) },
                     icon = { Icon(Icons.Default.RocketLaunch, contentDescription = null) },
-                    label = { Text("Releases & CI") },
+                    label = { Text("CI") },
                 )
             }
             }
@@ -190,6 +212,7 @@ fun CommitShipApp(
                     onSearchChange = viewModel::updateRepoSearch,
                     onRefresh = viewModel::refreshAccountAndRepos,
                     onSelectRepo = viewModel::selectRepo,
+                    onCreateRepo = viewModel.hub::createRepository,
                 )
                 AppTab.EDITOR -> EditorScreen(
                     uiState = uiState,
@@ -221,14 +244,50 @@ fun CommitShipApp(
                     onOpenCommitSheet = viewModel::openCommitSheet,
                     onOpenSettings = { viewModel.openSettings(true) },
                 )
+                AppTab.HUB -> GitHubHubScreen(
+                    uiState = uiState,
+                    hubState = hubState,
+                    hub = viewModel.hub,
+                    onSelectBranch = viewModel::selectBranch,
+                    onOpenUrl = openUrl,
+                )
                 AppTab.RELEASES_CI -> ReleasesCiScreen(
                     uiState = uiState,
-                    onRefresh = viewModel::refreshReleasesAndCi,
+                    workflows = hubState.workflows,
+                    onRefresh = {
+                        viewModel.refreshReleasesAndCi()
+                        viewModel.hub.refreshWorkflows()
+                    },
+                    onDispatchWorkflow = viewModel.hub::dispatchWorkflow,
+                    onInspectRun = viewModel.hub::openRunInspector,
+                    onDeleteRelease = viewModel.hub::deleteRelease,
                     onCreateTagRelease = viewModel::createTagAndRelease,
                     onOpenUrl = openUrl,
                 )
             }
         }
+    }
+
+    if (hubState.showNotifications) {
+        NotificationsSheet(
+            hubState = hubState,
+            onDismiss = { viewModel.hub.openNotifications(false) },
+            onRefresh = viewModel.hub::refreshNotifications,
+            onToggleShowAll = viewModel.hub::setShowAllNotifications,
+            onMarkRead = viewModel.hub::markNotificationRead,
+            onMarkAllRead = viewModel.hub::markAllNotificationsRead,
+            onOpenUrl = openUrl,
+        )
+    }
+
+    hubState.runInspector?.let { inspector ->
+        WorkflowRunDetailSheet(
+            inspector = inspector,
+            onDismiss = viewModel.hub::closeRunInspector,
+            onRerun = viewModel.hub::rerunWorkflowRun,
+            onCancel = viewModel.hub::cancelWorkflowRun,
+            onOpenUrl = openUrl,
+        )
     }
 
     uiState.diffViewer?.let { viewerState ->

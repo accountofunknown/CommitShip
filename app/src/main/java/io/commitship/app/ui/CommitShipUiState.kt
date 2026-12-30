@@ -28,6 +28,7 @@ enum class AppTab {
     REPOS,
     EDITOR,
     STAGE_DIFF,
+    HUB,
     RELEASES_CI,
 }
 

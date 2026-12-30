@@ -19,7 +19,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.LocalOffer
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pending
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
@@ -48,13 +50,18 @@ import androidx.compose.ui.unit.dp
 import io.commitship.app.ui.CommitShipUiState
 import io.commitship.app.ui.theme.LocalDiffColors
 import io.commitship.app.ui.theme.MonoCodeStyle
+import io.commitship.core.github.RepoWorkflowItem
 import io.commitship.core.github.WorkflowRun
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReleasesCiScreen(
     uiState: CommitShipUiState,
+    workflows: List<RepoWorkflowItem>,
     onRefresh: () -> Unit,
+    onDispatchWorkflow: (workflowId: Long, workflowName: String) -> Unit,
+    onInspectRun: (WorkflowRun) -> Unit,
+    onDeleteRelease: (releaseId: Long, tagName: String) -> Unit,
     onCreateTagRelease: (
         tagName: String,
         title: String,
@@ -78,6 +85,7 @@ fun ReleasesCiScreen(
     }
 
     var showCreateDialog by remember { mutableStateOf(false) }
+    var pendingDeleteRelease by remember { mutableStateOf<Pair<Long, String>?>(null) }
 
     PullToRefreshBox(
         isRefreshing = uiState.releasesLoading,
@@ -113,9 +121,39 @@ fun ReleasesCiScreen(
                 }
             }
 
+            // Workflows (manual workflow_dispatch)
+            if (workflows.isNotEmpty()) {
+                item {
+                    Text("Workflows (branch: ${uiState.selectedBranch})", style = MaterialTheme.typography.titleMedium)
+                }
+                items(workflows.take(6), key = { it.id }) { wf ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(wf.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(wf.path, style = MonoCodeStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            FilledTonalButton(onClick = { onDispatchWorkflow(wf.id, wf.name) }) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Run")
+                            }
+                        }
+                    }
+                }
+            }
+
             // Live GitHub Actions Workflow Runs
             item {
-                Text("GitHub Actions Runs", style = MaterialTheme.typography.titleMedium)
+                Text("GitHub Actions Runs (tap to inspect jobs & artifacts)", style = MaterialTheme.typography.titleMedium)
             }
             if (uiState.workflowRuns.isEmpty()) {
                 item {
@@ -127,7 +165,7 @@ fun ReleasesCiScreen(
                 }
             } else {
                 items(uiState.workflowRuns.take(8), key = { it.id }) { run ->
-                    WorkflowRunCard(run = run, onClick = { onOpenUrl(run.htmlUrl) })
+                    WorkflowRunCard(run = run, onClick = { onInspectRun(run) })
                 }
             }
 
@@ -171,6 +209,9 @@ fun ReleasesCiScreen(
                                     style = MonoCodeStyle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                            }
+                            IconButton(onClick = { pendingDeleteRelease = rel.id to rel.tagName }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete release", modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -232,6 +273,25 @@ fun ReleasesCiScreen(
             onConfirm = { tag, title, notes, createRel, draft, prerelease ->
                 showCreateDialog = false
                 onCreateTagRelease(tag, title, notes, createRel, draft, prerelease)
+            },
+        )
+    }
+
+    pendingDeleteRelease?.let { (relId, tagName) ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteRelease = null },
+            title = { Text("Delete Release '$tagName'?") },
+            text = { Text("This deletes the GitHub Release entry for $tagName (the Git tag itself remains intact).") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteRelease(relId, tagName)
+                        pendingDeleteRelease = null
+                    },
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteRelease = null }) { Text("Cancel") }
             },
         )
     }

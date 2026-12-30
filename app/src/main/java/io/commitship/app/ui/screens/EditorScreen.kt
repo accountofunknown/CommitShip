@@ -906,213 +906,45 @@ private fun CodeEditorWorkspace(
     }
 
     if (showQuickOpenDialog) {
-        var quickQuery by remember { mutableStateOf("") }
-        val allPaths = remember(uiState.remoteTree, uiState.stagedFiles) {
-            (uiState.remoteTree.filter { it.type == "blob" }.map { it.path } + uiState.stagedFiles.keys)
-                .distinct()
-                .sorted()
-        }
-        val filteredPaths = remember(allPaths, quickQuery) {
-            val q = quickQuery.trim()
-            if (q.isEmpty()) allPaths.take(40)
-            else allPaths.filter { it.contains(q, ignoreCase = true) }.take(40)
-        }
-        AlertDialog(
-            onDismissRequest = { showQuickOpenDialog = false },
-            title = { Text("Quick Open File") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = quickQuery,
-                        onValueChange = { quickQuery = it },
-                        label = { Text("Filter by path or filename") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    LazyColumn(modifier = Modifier.heightIn(max = 260.dp)) {
-                        items(filteredPaths, key = { it }) { path ->
-                            TextButton(
-                                onClick = {
-                                    showQuickOpenDialog = false
-                                    onSwitchTab(path)
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(
-                                    text = path,
-                                    style = MonoCodeStyle,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                        }
-                    }
-                }
+        EditorQuickOpenDialog(
+            uiState = uiState,
+            onSelectPath = { path ->
+                showQuickOpenDialog = false
+                onSwitchTab(path)
             },
-            confirmButton = {
-                TextButton(onClick = { showQuickOpenDialog = false }) { Text("Close") }
-            },
+            onDismiss = { showQuickOpenDialog = false },
         )
     }
 
     if (showRenameDialog) {
-        var destPath by remember(session.path) { mutableStateOf(session.path) }
-        AlertDialog(
-            onDismissRequest = { showRenameDialog = false },
-            title = { Text("Rename / Move File") },
-            text = {
-                OutlinedTextField(
-                    value = destPath,
-                    onValueChange = { destPath = it },
-                    label = { Text("New relative path") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+        EditorRenameDialog(
+            currentPath = session.path,
+            onRename = { destPath ->
+                showRenameDialog = false
+                onRenameFile(destPath, textFieldValue.text)
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showRenameDialog = false
-                        onRenameFile(destPath, textFieldValue.text)
-                    },
-                    enabled = destPath.isNotBlank() && destPath.trim() != session.path,
-                ) { Text("Rename") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRenameDialog = false }) { Text("Cancel") }
-            },
+            onDismiss = { showRenameDialog = false },
         )
     }
 
     if (showJumpDialog) {
-        var lineInput by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showJumpDialog = false },
-            title = { Text("Jump to Line") },
-            text = {
-                OutlinedTextField(
-                    value = lineInput,
-                    onValueChange = { lineInput = it.filter(Char::isDigit) },
-                    label = { Text("Line number") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+        EditorJumpToLineDialog(
+            onJump = { target ->
+                val offset = EditorTextActions.offsetForLine(textFieldValue.text, target)
+                textFieldValue = textFieldValue.copy(selection = TextRange(offset))
+                showJumpDialog = false
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val target = lineInput.toIntOrNull() ?: 1
-                        val offset = EditorTextActions.offsetForLine(textFieldValue.text, target)
-                        textFieldValue = textFieldValue.copy(selection = TextRange(offset))
-                        showJumpDialog = false
-                    },
-                    enabled = lineInput.isNotBlank(),
-                ) { Text("Jump") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showJumpDialog = false }) { Text("Cancel") }
-            },
+            onDismiss = { showJumpDialog = false },
         )
     }
 
     if (showPreview && canPreview) {
-        val consoleLogs = remember(textFieldValue.text) { mutableStateListOf<String>() }
-        var viewportMode by remember { mutableStateOf("Full") }
-        val htmlContent = remember(textFieldValue.text, ext, isDark) {
-            when (ext) {
-                "md", "markdown" -> CodeSyntaxVisualTransformation.renderMarkdownToHtml(textFieldValue.text, isDark)
-                "svg" -> CodeSyntaxVisualTransformation.renderSvgToHtml(textFieldValue.text, isDark)
-                else -> textFieldValue.text
-            }
-        }
-        ModalBottomSheet(onDismissRequest = { showPreview = false }) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "Preview · ${session.path.substringAfterLast('/')}",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf("Mobile", "Tablet", "Full").forEach { mode ->
-                            FilterChip(
-                                selected = viewportMode == mode,
-                                onClick = { viewportMode = mode },
-                                label = { Text(mode) },
-                            )
-                        }
-                    }
-                }
-                val previewModifier = when (viewportMode) {
-                    "Mobile" -> Modifier.width(340.dp).height(400.dp).align(Alignment.CenterHorizontally)
-                    "Tablet" -> Modifier.width(520.dp).height(400.dp).align(Alignment.CenterHorizontally)
-                    else -> Modifier.fillMaxWidth().height(400.dp)
-                }
-                SandboxedHtmlPreview(
-                    html = htmlContent,
-                    enableJs = ext == "html" || ext == "htm",
-                    onConsoleMessage = { msg -> consoleLogs.add(msg) },
-                    modifier = previewModifier,
-                )
-                if (ext == "html" || ext == "htm") {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.padding(8.dp)) {
-                            Text("JS Console (${consoleLogs.size})", style = MonoCodeStyle)
-                            if (consoleLogs.isEmpty()) {
-                                Text(
-                                    text = "No console output yet.",
-                                    style = MonoCodeStyle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            } else {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(max = 90.dp)
-                                        .verticalScroll(rememberScrollState()),
-                                ) {
-                                    consoleLogs.forEach { entry ->
-                                        Text(entry, style = MonoCodeStyle)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun AccessoryKey(
-    label: String,
-    onClick: () -> Unit,
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = MaterialTheme.shapes.small,
-        modifier = Modifier.clickable(onClick = onClick),
-    ) {
-        Text(
-            text = label,
-            style = MonoCodeStyle,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+        EditorPreviewBottomSheet(
+            fileName = session.path.substringAfterLast('/'),
+            ext = ext,
+            sourceText = textFieldValue.text,
+            isDark = isDark,
+            onDismiss = { showPreview = false },
         )
     }
 }
-

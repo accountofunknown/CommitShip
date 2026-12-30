@@ -96,9 +96,14 @@ internal fun CommitDetailSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Commit ${detail.sha.take(7)}", style = MaterialTheme.typography.titleMedium)
-                if (detail.htmlUrl.isNotBlank()) {
-                    TextButton(onClick = { onOpenUrl(detail.htmlUrl) }) { Text("GitHub") }
+                Text("Commit ${detail.sha.take(7)}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { clipboard.setText(AnnotatedString(detail.sha)) }) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = "Copy full SHA", modifier = Modifier.size(18.dp))
+                    }
+                    if (detail.htmlUrl.isNotBlank()) {
+                        TextButton(onClick = { onOpenUrl(detail.htmlUrl) }) { Text("GitHub") }
+                    }
                 }
             }
             Text(detail.commit.message, style = MaterialTheme.typography.bodyMedium)

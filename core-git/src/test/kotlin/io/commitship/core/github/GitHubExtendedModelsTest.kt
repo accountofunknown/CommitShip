@@ -132,4 +132,14 @@ class GitHubExtendedModelsTest {
         val labelsJson = json.encodeToString(AddLabelsRequest.serializer(), AddLabelsRequest(listOf("bug", "enhancement")))
         assertTrue(labelsJson.contains("enhancement"))
     }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `validateAllowedEndpoint rejects non-HTTPS scheme`() {
+        GitHubApiClient.validateAllowedEndpoint("http", "api.github.com")
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `validateAllowedEndpoint rejects non-GitHub redirect host`() {
+        GitHubApiClient.validateAllowedEndpoint("https", "evil.example.com")
+    }
 }

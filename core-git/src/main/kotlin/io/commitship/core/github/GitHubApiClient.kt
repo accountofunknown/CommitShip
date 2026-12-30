@@ -92,6 +92,11 @@ class GitHubApiClient(
             }
             chain.proceed(builder.build())
         }
+        .addNetworkInterceptor { chain ->
+            val netReq = chain.request()
+            validateAllowedEndpoint(netReq.url.scheme, netReq.url.host)
+            chain.proceed(netReq)
+        }
         .build()
 
     @OptIn(ExperimentalSerializationApi::class)
@@ -404,7 +409,7 @@ class GitHubApiClient(
         const val ALLOWED_HOST = "api.github.com"
         const val BASE_URL = "https://$ALLOWED_HOST"
         private const val API_VERSION = "2022-11-28"
-        private const val USER_AGENT = "CommitShip-Android/2.0.0"
+        private const val USER_AGENT = "CommitShip/2.1.1 (Android; FOSS)"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
         fun validateAllowedEndpoint(scheme: String, host: String) {

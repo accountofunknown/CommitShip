@@ -357,7 +357,7 @@ object ZipArchiveImporter {
                 }
                 rule.contains('/') -> {
                     if (rule.contains('*')) {
-                        val regexStr = Regex.escape(rule).replace("\*", "[^/]*")
+                        val regexStr = rule.split('*').joinToString("[^/]*") { Regex.escape(it) }
                         Regex("^$regexStr$").matches(path)
                     } else {
                         path == rule

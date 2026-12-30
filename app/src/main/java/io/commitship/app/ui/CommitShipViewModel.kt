@@ -1,25 +1,15 @@
 package io.commitship.app.ui
 
 import android.app.Application
-import android.content.Context
-import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import io.commitship.app.data.RepoPreferencesStore
 import io.commitship.app.data.DraftSaveResult
-import io.commitship.app.data.PersistedEditorDraft
+import io.commitship.app.data.RepoPreferencesStore
 import io.commitship.app.data.StagingDraftStore
 import io.commitship.app.data.ThemePreference
 import io.commitship.app.security.SecureTokenStore
 import io.commitship.core.git.ChangeType
-import io.commitship.core.git.FileDiffItem
-import io.commitship.core.git.SecretContentScanner
-import io.commitship.core.git.StagedFile
-import io.commitship.core.git.StaleEditDetector
 import io.commitship.core.git.SyncMode
-import io.commitship.core.git.UnifiedDiffGenerator
-import io.commitship.core.git.ZipArchiveImporter
 import io.commitship.core.github.AtomicCommitOrchestrator
 import io.commitship.core.github.AtomicCommitOutcome
 import io.commitship.core.github.AtomicCommitRequest
@@ -28,12 +18,10 @@ import io.commitship.core.github.CreateReleaseRequest
 import io.commitship.core.github.GitHubApiClient
 import io.commitship.core.github.GitHubExtendedApi
 import io.commitship.core.github.GitHubRepo
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,15 +44,26 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
     private val extApi = GitHubExtendedApi(api)
     private val orchestrator = AtomicCommitOrchestrator(api)
 
-    internal val blobCache = HashMap<String, ByteArray>()
+    internal val blobCache = LinkedHashMap<String, ByteArray>(64, 0.75f, true)
+    private val draftWriteVersion = AtomicLong(0L)
     private var workspaceJob: Job? = null
     private var releasesJob: Job? = null
+
+    internal fun putBlobCache(sha: String, bytes: ByteArray) {
+        blobCache[sha] = bytes
+        while (blobCache.size > 64) {
+            val oldestKey = blobCache.keys.firstOrNull() ?: break
+            blobCache.remove(oldestKey)
+        }
+    }
+
+    private val initiallyHasToken = tokenStore.hasToken()
 
     internal val _uiState = MutableStateFlow(
         CommitShipUiState(
             themePreference = prefsStore.getThemePreference(),
-            hasToken = tokenStore.hasToken(),
-            showSettingsAuth = !tokenStore.hasToken(),
+            hasToken = initiallyHasToken,
+            showSettingsAuth = !initiallyHasToken,
         )
     )
     val uiState: StateFlow<CommitShipUiState> = _uiState.asStateFlow()
@@ -82,7 +81,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
     )
 
     init {
-        if (tokenStore.hasToken()) {
+        if (initiallyHasToken) {
             refreshAccountAndRepos()
         }
     }
@@ -124,10 +123,19 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun signInWithToken(rawToken: String) {
+        val trimmed = rawToken.trim()
+        if (trimmed.isEmpty()) {
+            _uiState.update { it.copy(authError = "Token cannot be blank") }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(authLoading = true, authError = null) }
+            var savedNewToken = false
             try {
-                tokenStore.saveToken(rawToken)
+                withContext(Dispatchers.IO) {
+                    tokenStore.saveToken(trimmed)
+                }
+                savedNewToken = true
                 val user = api.getAuthenticatedUser()
                 _uiState.update {
                     it.copy(
@@ -141,11 +149,13 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 refreshReposInternal()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                tokenStore.clearToken()
+                if (savedNewToken) {
+                    withContext(Dispatchers.IO) { tokenStore.clearToken() }
+                }
                 _uiState.update {
                     it.copy(
-                        hasToken = false,
-                        currentUser = null,
+                        hasToken = if (savedNewToken) false else it.hasToken,
+                        currentUser = if (savedNewToken) null else it.currentUser,
                         authLoading = false,
                         authError = e.message ?: "Authentication failed",
                     )
@@ -157,6 +167,8 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
     fun signOut() {
         workspaceJob?.cancel()
         releasesJob?.cancel()
+        editorDraftSaveJob?.cancel()
+        draftWriteVersion.incrementAndGet()
         tokenStore.clearToken()
         blobCache.clear()
         hub.resetAll()
@@ -200,13 +212,17 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
             val ciPairs = withContext(Dispatchers.IO) {
                 topRepos.map { repo ->
                     async {
-                        val latest = runCatching {
+                        val latest = try {
                             api.listWorkflowRuns(repo.owner.login, repo.name, perPage = 1).firstOrNull()
-                        }.getOrNull()
+                        } catch (e: Exception) {
+                            if (e is CancellationException) throw e
+                            null
+                        }
                         repo.fullName to latest
                     }
                 }.awaitAll()
             }
+            if (!_uiState.value.hasToken) return
             _uiState.update { state ->
                 state.copy(latestCiByRepo = state.latestCiByRepo + ciPairs.toMap())
             }
@@ -224,6 +240,8 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
     fun selectRepo(repo: GitHubRepo) {
         workspaceJob?.cancel()
         releasesJob?.cancel()
+        editorDraftSaveJob?.cancel()
+        draftWriteVersion.incrementAndGet()
         val defaults = prefsStore.getRepoDefaults(repo.fullName, fallbackBranch = repo.defaultBranch)
         blobCache.clear()
         _uiState.update {
@@ -248,6 +266,10 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 openEditorTabs = emptyList(),
                 zenMode = false,
                 skippedSensitivePaths = emptyList(),
+                secretContentFindings = emptyMap(),
+                pendingSingleFiles = emptyList(),
+                pendingZipUnwrap = null,
+                commitSheet = CommitSheetState(),
                 diffResult = null,
                 diffViewer = null,
                 sourceLabel = null,
@@ -266,6 +288,8 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
 
     fun selectBranch(branchName: String) {
         val repo = _uiState.value.selectedRepo ?: return
+        editorDraftSaveJob?.cancel()
+        draftWriteVersion.incrementAndGet()
         val updatedDefaults = _uiState.value.repoDefaults.copy(targetBranch = branchName)
         prefsStore.saveRepoDefaults(repo.fullName, updatedDefaults)
         _uiState.update {
@@ -283,10 +307,17 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 explicitDeletions = emptySet(),
                 excludedPaths = emptySet(),
                 skippedSensitivePaths = emptyList(),
+                secretContentFindings = emptyMap(),
+                pendingSingleFiles = emptyList(),
+                pendingZipUnwrap = null,
+                commitSheet = CommitSheetState(),
                 diffResult = null,
+                diffViewer = null,
                 sourceLabel = null,
                 unwrappedFolderNote = null,
                 editorSession = null,
+                openEditorTabs = emptyList(),
+                zenMode = false,
                 repoDefaults = updatedDefaults,
             )
         }
@@ -550,22 +581,29 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 }
                 if (outcome is AtomicCommitOutcome.Success) {
                     if (createNewBranch) {
-                        val updatedBranches = runCatching {
+                        val updatedBranches = try {
                             api.listAllBranches(repo.owner.login, repo.name)
-                        }.getOrNull()
+                        } catch (e: Exception) {
+                            if (e is CancellationException) throw e
+                            null
+                        }
                         if (updatedBranches != null && _uiState.value.selectedRepo?.fullName == repo.fullName) {
                             _uiState.update { it.copy(branches = updatedBranches) }
                         }
                     }
-                    _uiState.update { current ->
-                        StagingStateReducer.applyPostPushCleanup(
-                            state = current,
-                            pushedItems = selectedItems,
-                        )
+                    if (_uiState.value.selectedRepo?.fullName == repo.fullName &&
+                        _uiState.value.selectedBranch == state.selectedBranch
+                    ) {
+                        _uiState.update { current ->
+                            StagingStateReducer.applyPostPushCleanup(
+                                state = current,
+                                pushedItems = selectedItems,
+                            )
+                        }
+                        persistCurrentStagingDraft()
+                        loadRemoteTree(repo, state.selectedBranch)
+                        refreshReleasesAndCi()
                     }
-                    persistCurrentStagingDraft()
-                    loadRemoteTree(repo, state.selectedBranch)
-                    refreshReleasesAndCi()
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -637,6 +675,11 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
             try {
                 val liveHeadSha = api.getBranchHeadSha(repo.owner.login, repo.name, state.selectedBranch)
                 if (expectedSha != null && liveHeadSha != expectedSha) {
+                    if (_uiState.value.selectedRepo?.fullName != repo.fullName ||
+                        _uiState.value.selectedBranch != state.selectedBranch
+                    ) {
+                        return@launch
+                    }
                     _uiState.update {
                         it.copy(
                             releasesLoading = false,
@@ -707,8 +750,12 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         val snapshot = _uiState.value
         val repo = snapshot.selectedRepo ?: return
         val branch = snapshot.selectedBranch
+        val myVersion = draftWriteVersion.incrementAndGet()
         viewModelScope.launch(Dispatchers.IO) {
             val result = draftMutex.withLock {
+                if (myVersion != draftWriteVersion.get()) {
+                    return@withLock DraftSaveResult.SAVED
+                }
                 draftStore.saveStagingDraft(
                     repoFullName = repo.fullName,
                     branch = branch,

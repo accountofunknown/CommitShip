@@ -47,12 +47,13 @@ jobs:
         id: keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          GITHUB_REF: ${{ github.ref }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release-keystore.p12"
             echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "keystore_file=$RUNNER_TEMP/release-keystore.p12" >> "$GITHUB_OUTPUT"
-          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             echo "::error::KEYSTORE_BASE64 secret is required for tagged release builds."
             exit 1
           else
@@ -68,10 +69,14 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle :app:assembleRelease --no-daemon
 
+      - name: Clean up decoded release keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release-keystore.p12" 
+
       - name: Package Release & Debug APKs separately
         id: pkg
         run: |
-          VERSION_NAME=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_NAME=$(grep -m1 -E '^[[:space:]]*versionName[[:space:]]*=' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
           RELEASE_DIR="$RUNNER_TEMP/artifacts/release"
           DEBUG_DIR="$RUNNER_TEMP/artifacts/debug"
           mkdir -p "$RELEASE_DIR" "$DEBUG_DIR"

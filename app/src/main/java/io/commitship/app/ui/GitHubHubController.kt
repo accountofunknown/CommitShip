@@ -1,7 +1,6 @@
 package io.commitship.app.ui
 
 import io.commitship.core.github.CreateRepoRequest
-import io.commitship.core.github.UpdateRepoRequest
 import io.commitship.core.github.GitHubApiClient
 import io.commitship.core.github.GitHubExtendedApi
 import io.commitship.core.github.GitHubIssueItem
@@ -10,6 +9,7 @@ import io.commitship.core.github.GitHubRepo
 import io.commitship.core.github.WorkflowRun
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,11 +34,13 @@ class GitHubHubController(
 ) {
     internal val _state = MutableStateFlow(GitHubHubState())
     val state: StateFlow<GitHubHubState> = _state.asStateFlow()
+    internal var codeSearchJob: Job? = null
 
     internal fun isStillCurrentRepo(repo: GitHubRepo): Boolean =
         currentRepo()?.fullName == repo.fullName
 
     fun resetForRepoChange() {
+        codeSearchJob?.cancel()
         _state.update {
             GitHubHubState(
                 activeSection = it.activeSection,
@@ -52,6 +54,7 @@ class GitHubHubController(
     }
 
     fun resetAll() {
+        codeSearchJob?.cancel()
         _state.value = GitHubHubState()
     }
 
@@ -299,7 +302,7 @@ class GitHubHubController(
             try {
                 val files = extApi.getPullRequestFiles(repo.owner.login, repo.name, pr.number)
                 val comments = extApi.listIssueComments(repo.owner.login, repo.name, pr.number)
-                if (!isStillCurrentRepo(repo)) return@launch
+                if (!isStillCurrentRepo(repo) || _state.value.selectedPrDetail?.pr?.number != pr.number) return@launch
                 _state.update {
                     it.copy(
                         selectedPrDetail = PullRequestDetailState(
@@ -334,7 +337,7 @@ class GitHubHubController(
             try {
                 extApi.createIssueComment(repo.owner.login, repo.name, number, clean)
                 val updatedComments = extApi.listIssueComments(repo.owner.login, repo.name, number)
-                if (!isStillCurrentRepo(repo)) return@launch
+                if (!isStillCurrentRepo(repo) || _state.value.selectedPrDetail?.pr?.number != number) return@launch
                 _state.update { s ->
                     s.copy(selectedPrDetail = s.selectedPrDetail?.copy(comments = updatedComments, actionBusy = false))
                 }
@@ -502,7 +505,7 @@ class GitHubHubController(
         scope.launch {
             try {
                 val comments = extApi.listIssueComments(repo.owner.login, repo.name, issue.number)
-                if (!isStillCurrentRepo(repo)) return@launch
+                if (!isStillCurrentRepo(repo) || _state.value.selectedIssueDetail?.issue?.number != issue.number) return@launch
                 _state.update {
                     it.copy(
                         selectedIssueDetail = IssueDetailState(
@@ -534,7 +537,7 @@ class GitHubHubController(
             try {
                 extApi.createIssueComment(repo.owner.login, repo.name, number, clean)
                 val updated = extApi.listIssueComments(repo.owner.login, repo.name, number)
-                if (!isStillCurrentRepo(repo)) return@launch
+                if (!isStillCurrentRepo(repo) || _state.value.selectedIssueDetail?.issue?.number != number) return@launch
                 _state.update { s ->
                     s.copy(selectedIssueDetail = s.selectedIssueDetail?.copy(comments = updated, actionBusy = false))
                 }
@@ -554,7 +557,7 @@ class GitHubHubController(
             _state.update { s -> s.copy(selectedIssueDetail = s.selectedIssueDetail?.copy(actionBusy = true)) }
             try {
                 val updated = extApi.updateIssueState(repo.owner.login, repo.name, number, newState)
-                if (!isStillCurrentRepo(repo)) return@launch
+                if (!isStillCurrentRepo(repo) || _state.value.selectedIssueDetail?.issue?.number != number) return@launch
                 _state.update { s ->
                     s.copy(selectedIssueDetail = s.selectedIssueDetail?.copy(issue = updated, actionBusy = false))
                 }

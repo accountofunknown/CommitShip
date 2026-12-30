@@ -1,5 +1,7 @@
 package io.commitship.app.ui.screens
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -102,8 +104,13 @@ fun ReleasesCiScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(repo.fullName, style = MaterialTheme.typography.titleMedium)
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = repo.fullName,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         Text(
                             text = "Branch: ${uiState.selectedBranch}",
                             style = MonoCodeStyle,
@@ -241,6 +248,15 @@ fun ReleasesCiScreen(
                 Spacer(Modifier.height(4.dp))
                 Text("Recent Commits", style = MaterialTheme.typography.titleMedium)
             }
+            if (uiState.commits.isEmpty()) {
+                item {
+                    Text(
+                        text = "No recent commits on this branch yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             items(uiState.commits.take(10), key = { it.sha }) { item ->
                 Card(
                     modifier = Modifier
@@ -369,7 +385,10 @@ private fun CreateTagReleaseDialog(
         onDismissRequest = onDismiss,
         title = { Text("Create Tag / Release") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 OutlinedTextField(
                     value = tagName,
                     onValueChange = { tagName = it },

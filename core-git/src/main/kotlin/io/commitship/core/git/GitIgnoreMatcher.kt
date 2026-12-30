@@ -21,23 +21,33 @@ class GitIgnoreMatcher private constructor(
         val path = normalizedPath.trimStart('/')
         if (path.isEmpty() || path == ".gitignore" || path.endsWith("/.gitignore")) return false
 
+        val rootSegments = path.split('/')
+        val rootParentDirs = buildList(maxOf(0, rootSegments.lastIndex)) {
+            var p = ""
+            for (i in 0 until rootSegments.lastIndex) {
+                p = if (p.isEmpty()) rootSegments[i] else "$p/${rootSegments[i]}"
+                add(p)
+            }
+        }
         var ignored = false
         for (rule in rules) {
-            val relPath = if (rule.baseDir.isEmpty()) {
-                path
+            val relPath: String
+            val parentDirs: List<String>
+            if (rule.baseDir.isEmpty()) {
+                relPath = path
+                parentDirs = rootParentDirs
             } else {
                 val prefix = "${rule.baseDir}/"
                 if (!path.startsWith(prefix)) continue
-                path.removePrefix(prefix)
-            }
-            if (relPath.isEmpty()) continue
-
-            val segments = relPath.split('/')
-            val parentDirs = buildList {
-                var p = ""
-                for (i in 0 until segments.lastIndex) {
-                    p = if (p.isEmpty()) segments[i] else "$p/${segments[i]}"
-                    add(p)
+                relPath = path.removePrefix(prefix)
+                if (relPath.isEmpty()) continue
+                val segments = relPath.split('/')
+                parentDirs = buildList(maxOf(0, segments.lastIndex)) {
+                    var p = ""
+                    for (i in 0 until segments.lastIndex) {
+                        p = if (p.isEmpty()) segments[i] else "$p/${segments[i]}"
+                        add(p)
+                    }
                 }
             }
             val matched = if (rule.directoryOnly) {
@@ -80,7 +90,7 @@ class GitIgnoreMatcher private constructor(
             val parsed = mutableListOf<Rule>()
             val sortedDirs = scopedContents.keys.sortedWith(compareBy<String>({ it.count { ch -> ch == '/' } }, { it.length }, { it }))
             for (dir in sortedDirs) {
-                val cleanDir = dir.trim('/').trim()
+                val cleanDir = dir.trim().trim('/')
                 parseInto(baseDir = cleanDir, content = scopedContents[dir], out = parsed)
             }
             return GitIgnoreMatcher(parsed)

@@ -1,5 +1,7 @@
 package io.commitship.app.ui.screens
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -61,11 +63,16 @@ fun ReposScreen(
     onCreateRepo: (name: String, description: String, isPrivate: Boolean, autoInit: Boolean) -> Unit,
 ) {
     var showCreateRepoDialog by remember { mutableStateOf(false) }
-    val filtered = uiState.repos.filter { repo ->
+    val filtered = remember(uiState.repos, uiState.repoSearchQuery) {
         val q = uiState.repoSearchQuery.trim()
-        q.isEmpty() ||
-            repo.fullName.contains(q, ignoreCase = true) ||
-            repo.description.orEmpty().contains(q, ignoreCase = true)
+        if (q.isEmpty()) {
+            uiState.repos
+        } else {
+            uiState.repos.filter { repo ->
+                repo.fullName.contains(q, ignoreCase = true) ||
+                    repo.description.orEmpty().contains(q, ignoreCase = true)
+            }
+        }
     }
 
     Column(
@@ -240,11 +247,19 @@ private fun RepoCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.width(8.dp))
+                val ciDescription = when {
+                    latestCi == null -> "CI status unknown"
+                    latestCi.status != "completed" -> "CI running"
+                    latestCi.conclusion == "success" -> "CI passing"
+                    latestCi.conclusion == "failure" -> "CI failing"
+                    else -> "CI ${latestCi.conclusion ?: latestCi.status}"
+                }
                 Box(
                     modifier = Modifier
                         .size(10.dp)
                         .clip(CircleShape)
-                        .background(ciColor),
+                        .background(ciColor)
+                        .semantics { contentDescription = ciDescription },
                 )
             }
 

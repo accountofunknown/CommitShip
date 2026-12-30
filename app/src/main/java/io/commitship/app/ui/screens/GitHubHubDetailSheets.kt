@@ -1,6 +1,6 @@
 package io.commitship.app.ui.screens
 
-import androidx.compose.foundation.clickable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,33 +8,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CallMerge
-import androidx.compose.material.icons.filled.CompareArrows
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import io.commitship.core.github.GitHubLabel
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -46,12 +36,10 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,13 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.commitship.app.ui.CommitShipUiState
-import io.commitship.app.ui.GitHubHubController
-import io.commitship.app.ui.GitHubHubState
-import io.commitship.app.ui.HubSection
 import io.commitship.app.ui.IssueDetailState
 import io.commitship.app.ui.PullRequestDetailState
 import io.commitship.app.ui.theme.LocalDiffColors
@@ -160,8 +142,8 @@ internal fun PullRequestDetailSheet(
     onOpenUrl: (String) -> Unit,
 ) {
     val pr = detail.pr
-    var commentText by remember(pr.number) { mutableStateOf("") }
-    var mergeMethod by remember(pr.number) { mutableStateOf("squash") }
+    var commentText by rememberSaveable(pr.number) { mutableStateOf("") }
+    var mergeMethod by rememberSaveable(pr.number) { mutableStateOf("squash") }
     var showMergeConfirm by remember(pr.number) { mutableStateOf(false) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -338,7 +320,7 @@ internal fun IssueDetailSheet(
     onOpenUrl: (String) -> Unit,
 ) {
     val issue = detail.issue
-    var commentText by remember(issue.number) { mutableStateOf("") }
+    var commentText by rememberSaveable(issue.number) { mutableStateOf("") }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         LazyColumn(

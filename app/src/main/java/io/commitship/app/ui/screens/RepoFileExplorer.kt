@@ -1,5 +1,6 @@
 package io.commitship.app.ui.screens
 
+import androidx.compose.foundation.verticalScroll
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -361,7 +362,10 @@ internal fun RepoFileExplorer(
             onDismissRequest = { showTemplatesDialog = false },
             title = { Text("Starter Templates") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     templates.forEach { (title, pathAndBody) ->
                         Card(
                             modifier = Modifier

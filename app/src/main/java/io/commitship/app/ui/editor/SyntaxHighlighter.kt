@@ -133,14 +133,22 @@ class CodeSyntaxVisualTransformation(
 ) : VisualTransformation {
 
     private val ext = fileName.substringAfterLast('.', "").lowercase()
+    private var lastRaw: String? = null
+    private var lastTransformed: TransformedText? = null
 
     override fun filter(text: AnnotatedString): TransformedText {
         val raw = text.text
         if (raw.length > 60_000) {
             return TransformedText(text, OffsetMapping.Identity)
         }
+        if (raw == lastRaw) {
+            lastTransformed?.let { return it }
+        }
         val highlighted = highlightCode(raw, ext, palette)
-        return TransformedText(highlighted, OffsetMapping.Identity)
+        val result = TransformedText(highlighted, OffsetMapping.Identity)
+        lastRaw = raw
+        lastTransformed = result
+        return result
     }
 
     companion object {
@@ -148,8 +156,12 @@ class CodeSyntaxVisualTransformation(
             """\b(package|import|class|interface|object|enum|sealed|data|fun|val|var|override|private|public|protected|internal|open|abstract|companion|return|if|else|when|for|while|do|try|catch|finally|throw|suspend|inline|const|true|false|null|function|export|default|async|await|let|new|this|super|void|int|long|boolean|string|final|static|extends|implements|def|from|as|in|not|and|or)\b"""
         )
         private val STRING_REGEX = Regex(""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'""")
-        private val LINE_COMMENT_REGEX = Regex("""(?://|#).*$""", RegexOption.MULTILINE)
+        private val SLASH_COMMENT_REGEX = Regex("""//.*$""", RegexOption.MULTILINE)
+        private val HASH_COMMENT_REGEX = Regex("""#.*$""", RegexOption.MULTILINE)
         private val BLOCK_COMMENT_REGEX = Regex("""/\*[\s\S]*?\*/""")
+        private val HASH_COMMENT_EXTS = setOf("py", "sh", "bash", "yml", "yaml", "toml", "properties", "rb", "pl", "r")
+        private val INLINE_CODE_REGEX = Regex("""`([^`]+)`""")
+        private val BOLD_REGEX = Regex("""\*\*([^*]+)\*\*""")
         private val NUMBER_REGEX = Regex("""\b0x[0-9a-fA-F]+\b|\b\d+(?:\.\d+)?[fFdDlL]?\b""")
         private val ANNOTATION_REGEX = Regex("""@[A-Za-z_][A-Za-z0-9_]*""")
         private val TAG_REGEX = Regex("""</?[A-Za-z][A-Za-z0-9:_-]*|/>|>""")
@@ -188,9 +200,9 @@ class CodeSyntaxVisualTransformation(
                     for (m in STRING_REGEX.findAll(raw)) {
                         builder.addStyle(SpanStyle(color = palette.string), m.range.first, m.range.last + 1)
                     }
-                    for (m in LINE_COMMENT_REGEX.findAll(raw)) {
+                    for (m in HASH_COMMENT_REGEX.findAll(raw)) {
                         builder.addStyle(
-                            SpanStyle(color = palette.comment, fontStyle = FontStyle.Italic),
+                            SpanStyle(color = palette.comment, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Normal),
                             m.range.first,
                             m.range.last + 1,
                         )
@@ -220,18 +232,23 @@ class CodeSyntaxVisualTransformation(
                         builder.addStyle(SpanStyle(color = palette.number), m.range.first, m.range.last + 1)
                     }
                     for (m in STRING_REGEX.findAll(raw)) {
-                        builder.addStyle(SpanStyle(color = palette.string), m.range.first, m.range.last + 1)
-                    }
-                    for (m in LINE_COMMENT_REGEX.findAll(raw)) {
                         builder.addStyle(
-                            SpanStyle(color = palette.comment, fontStyle = FontStyle.Italic),
+                            SpanStyle(color = palette.string, fontWeight = FontWeight.Normal),
+                            m.range.first,
+                            m.range.last + 1,
+                        )
+                    }
+                    val lineCommentRegex = if (ext in HASH_COMMENT_EXTS) HASH_COMMENT_REGEX else SLASH_COMMENT_REGEX
+                    for (m in lineCommentRegex.findAll(raw)) {
+                        builder.addStyle(
+                            SpanStyle(color = palette.comment, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Normal),
                             m.range.first,
                             m.range.last + 1,
                         )
                     }
                     for (m in BLOCK_COMMENT_REGEX.findAll(raw)) {
                         builder.addStyle(
-                            SpanStyle(color = palette.comment, fontStyle = FontStyle.Italic),
+                            SpanStyle(color = palette.comment, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Normal),
                             m.range.first,
                             m.range.last + 1,
                         )
@@ -308,6 +325,7 @@ class CodeSyntaxVisualTransformation(
                 <html>
                 <head>
                   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;">
                   <style>
                     body { font-family: sans-serif; background: $bg; color: $fg; padding: 16px; line-height: 1.55; margin: 0; }
                     h1, h2, h3 { margin-top: 1.1em; border-bottom: 1px solid $border; padding-bottom: 4px; }
@@ -329,6 +347,7 @@ class CodeSyntaxVisualTransformation(
                 <html>
                 <head>
                   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;">
                   <style>
                     body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: $bg; padding: 16px; box-sizing: border-box; }
                     svg { max-width: 100%; height: auto; }
@@ -346,8 +365,8 @@ class CodeSyntaxVisualTransformation(
 
         private fun formatInlineMarkdown(line: String): String {
             var out = escapeHtml(line)
-            out = out.replace(Regex("""`([^`]+)`"""), "<code>$1</code>")
-            out = out.replace(Regex("""\*\*([^*]+)\*\*"""), "<strong>$1</strong>")
+            out = out.replace(INLINE_CODE_REGEX, "<code>$1</code>")
+            out = out.replace(BOLD_REGEX, "<strong>$1</strong>")
             return out
         }
     }

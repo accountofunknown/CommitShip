@@ -21,10 +21,12 @@ class SecureTokenStore(context: Context) {
         Context.MODE_PRIVATE,
     )
 
+    private val lock = Any()
+
     @Volatile
     private var cachedToken: String? = null
 
-    fun saveToken(rawToken: String) {
+    fun saveToken(rawToken: String) = synchronized(lock) {
         val trimmed = rawToken.trim()
         require(trimmed.isNotEmpty()) { "Token cannot be blank" }
 
@@ -41,12 +43,12 @@ class SecureTokenStore(context: Context) {
         cachedToken = trimmed
     }
 
-    fun getToken(): String? {
-        cachedToken?.let { return it }
-        val encoded = prefs.getString(KEY_PAT_BLOB, null) ?: return null
-        return runCatching {
+    fun getToken(): String? = synchronized(lock) {
+        cachedToken?.let { return@synchronized it }
+        val encoded = prefs.getString(KEY_PAT_BLOB, null) ?: return@synchronized null
+        runCatching {
             val parts = encoded.split(":", limit = 2)
-            if (parts.size != 2) return null
+            if (parts.size != 2) return@runCatching null
             val iv = Base64.decode(parts[0], Base64.NO_WRAP)
             val ciphertext = Base64.decode(parts[1], Base64.NO_WRAP)
 
@@ -64,7 +66,7 @@ class SecureTokenStore(context: Context) {
 
     fun hasToken(): Boolean = !getToken().isNullOrBlank()
 
-    fun clearToken() {
+    fun clearToken() = synchronized(lock) {
         cachedToken = null
         prefs.edit().remove(KEY_PAT_BLOB).apply()
     }

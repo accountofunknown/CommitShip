@@ -1,5 +1,6 @@
 package io.commitship.app.ui.screens
 
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -111,7 +112,10 @@ fun DiffViewerSheet(
                                 .fillMaxWidth()
                                 .heightIn(max = 460.dp),
                         ) {
-                            items(textDiff.lines) { line ->
+                            itemsIndexed(
+                                items = textDiff.lines,
+                                key = { idx, line -> "${idx}_${line.kind.name}_${line.oldLineNumber}_${line.newLineNumber}" },
+                            ) { _, line ->
                                 val (bg, fg, prefix) = when (line.kind) {
                                     DiffLineKind.ADDED -> Triple(diffColors.addedBg, diffColors.addedFg, "+")
                                     DiffLineKind.REMOVED -> Triple(diffColors.deletedBg, diffColors.deletedFg, "-")

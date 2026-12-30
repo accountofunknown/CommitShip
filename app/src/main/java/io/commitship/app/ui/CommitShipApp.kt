@@ -72,11 +72,13 @@ fun CommitShipApp(
         }
     }
 
-    val openUrl: (String) -> Unit = { url ->
-        runCatching {
-            val uri = Uri.parse(url.trim())
-            if (uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()) {
-                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+    val openUrl: (String) -> Unit = remember(context) {
+        { url ->
+            runCatching {
+                val uri = Uri.parse(url.trim())
+                if (uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()) {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                }
             }
         }
     }

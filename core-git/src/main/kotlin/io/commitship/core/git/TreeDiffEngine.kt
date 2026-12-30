@@ -92,15 +92,15 @@ object TreeDiffEngine {
         val deletedPathsAdded = mutableSetOf<String>()
 
         // 1. Evaluate all local files against remote blobs
-        for ((path, local) in localFiles.toSortedMap()) {
+        for ((path, local) in localFiles) {
             val remote = remoteBlobs[path]
             val ruleExecutable = local.executable ||
                 ZipArchiveImporter.matchesExecutableRule(path, options.executableRules)
             val preserveRemoteExecutable = remote?.mode == FileDiffItem.MODE_EXECUTABLE
-            val targetMode = if (ruleExecutable || preserveRemoteExecutable) {
-                FileDiffItem.MODE_EXECUTABLE
-            } else {
-                FileDiffItem.MODE_FILE
+            val targetMode = when {
+                remote?.mode == "120000" -> "120000"
+                ruleExecutable || preserveRemoteExecutable -> FileDiffItem.MODE_EXECUTABLE
+                else -> FileDiffItem.MODE_FILE
             }
 
             if (remote == null) {
@@ -116,7 +116,7 @@ object TreeDiffEngine {
                     )
                 )
             } else if (remote.sha != local.blobSha) {
-                val remoteSize = remote.size ?: 0L
+                val sizeDelta = remote.size?.let { local.sizeBytes.toLong() - it } ?: 0L
                 diffItems.add(
                     FileDiffItem(
                         path = path,
@@ -124,7 +124,7 @@ object TreeDiffEngine {
                         localFile = local,
                         remoteEntry = remote,
                         targetMode = targetMode,
-                        sizeDeltaBytes = local.sizeBytes.toLong() - remoteSize,
+                        sizeDeltaBytes = sizeDelta,
                         included = true,
                     )
                 )
@@ -179,7 +179,7 @@ object TreeDiffEngine {
                 .map { it.trim().trim('/') }
                 .filter { it.isNotEmpty() }
 
-            for ((path, remote) in remoteBlobs.toSortedMap()) {
+            for ((path, remote) in remoteBlobs) {
                 if (localFiles.containsKey(path) || path in deletedPathsAdded) continue
                 if (isProtected(path, options.protectedPaths)) continue
 

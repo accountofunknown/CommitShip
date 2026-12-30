@@ -72,6 +72,13 @@ class AtomicCommitOrchestrator(
             it.included && it.changeType != ChangeType.UNCHANGED
         }
         require(actionable.isNotEmpty()) { "At least one file change must be selected" }
+        require(!request.openPullRequest || !request.createNewBranchName.isNullOrBlank()) {
+            "Opening a Pull Request requires creating a new branch"
+        }
+        val uniquePaths = actionable.mapTo(HashSet(actionable.size)) { it.path }
+        require(uniquePaths.size == actionable.size) {
+            "Duplicate file paths in commit selection are not allowed"
+        }
 
         // 1. Conflict Guard: verify remote HEAD has not moved since diffing
         onStage(CommitStage.CheckingHead)

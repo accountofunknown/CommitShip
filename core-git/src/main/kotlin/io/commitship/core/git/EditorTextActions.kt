@@ -276,7 +276,7 @@ object EditorTextActions {
         return text.lines().joinToString("\n") { rawLine ->
             val trimmed = rawLine.trim()
             if (trimmed.isEmpty()) return@joinToString ""
-            val startsWithClose = trimmed.startsWith("}") || trimmed.startsWith(")") || trimmed.startsWith("]")
+            val startsWithClose = trimmed.startsWith("}")
             val effectiveIndent = if (startsWithClose) (indent - 1).coerceAtLeast(0) else indent
             val formatted = "    ".repeat(effectiveIndent) + trimmed
             val opens = trimmed.count { it == '{' }
@@ -296,35 +296,81 @@ object EditorTextActions {
                 SyntaxValidationResult(false, "JSON error: ${e.message?.lineSequence()?.firstOrNull() ?: "Invalid syntax"}")
             }
         }
-        // Balanced delimiter check ignoring string literals
+        // Balanced delimiter check ignoring string literals and line/block comments
+        val hashCommentExts = setOf("py", "sh", "bash", "yml", "yaml", "toml", "properties", "rb", "pl", "r")
+        val supportsHashComment = ext in hashCommentExts
         val stack = ArrayDeque<Pair<Char, Int>>()
         var line = 1
         var inSingle = false
         var inDouble = false
+        var inLineComment = false
+        var inBlockComment = false
         var escaped = false
-        for (ch in text) {
+        var i = 0
+        while (i < text.length) {
+            val ch = text[i]
+            val next = if (i + 1 < text.length) text[i + 1] else ' '
             if (ch == '\n') {
                 line++
                 escaped = false
+                inLineComment = false
+                i++
+                continue
+            }
+            if (inLineComment) {
+                i++
+                continue
+            }
+            if (inBlockComment) {
+                if (ch == '*' && next == '/') {
+                    inBlockComment = false
+                    i += 2
+                } else {
+                    i++
+                }
                 continue
             }
             if (escaped) {
                 escaped = false
+                i++
                 continue
             }
             if (ch == '\\' && (inSingle || inDouble)) {
                 escaped = true
+                i++
                 continue
+            }
+            if (!inSingle && !inDouble) {
+                if (ch == '/' && next == '/') {
+                    inLineComment = true
+                    i += 2
+                    continue
+                }
+                if (ch == '/' && next == '*') {
+                    inBlockComment = true
+                    i += 2
+                    continue
+                }
+                if (ch == '#' && supportsHashComment) {
+                    inLineComment = true
+                    i++
+                    continue
+                }
             }
             if (ch == '"' && !inSingle) {
                 inDouble = !inDouble
+                i++
                 continue
             }
             if (ch == '\'' && !inDouble) {
                 inSingle = !inSingle
+                i++
                 continue
             }
-            if (inSingle || inDouble) continue
+            if (inSingle || inDouble) {
+                i++
+                continue
+            }
             when (ch) {
                 '(', '{', '[' -> stack.addLast(ch to line)
                 ')', '}', ']' -> {
@@ -339,6 +385,7 @@ object EditorTextActions {
                     stack.removeLast()
                 }
             }
+            i++
         }
         if (stack.isNotEmpty()) {
             val (unclosed, openLine) = stack.last()

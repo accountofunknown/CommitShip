@@ -1,5 +1,8 @@
 package io.commitship.app.ui.screens
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -117,9 +120,11 @@ fun StageDiffScreen(
     var showUnchanged by remember { mutableStateOf(false) }
 
     val diffResult = uiState.diffResult
-    val includedCount = diffResult?.items?.count {
-        it.included && it.changeType != ChangeType.UNCHANGED
-    } ?: 0
+    val includedCount = remember(diffResult) {
+        diffResult?.items?.count {
+            it.included && it.changeType != ChangeType.UNCHANGED
+        } ?: 0
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (uiState.workspaceLoading) {
@@ -466,7 +471,9 @@ fun StageDiffScreen(
                     val s = diffResult.summary
                     val colors = LocalDiffColors.current
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         SummaryPill("+${s.added} Added", colors.addedBg, colors.addedFg)
@@ -708,7 +715,10 @@ private fun SingleFileTargetPathDialog(
         onDismissRequest = onDismiss,
         title = { Text("Destination Repository Path") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(
                     text = "Set the exact repository path for each selected file (e.g. .github/workflows/ci.yml).",
                     style = MaterialTheme.typography.bodyMedium,

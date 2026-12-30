@@ -142,4 +142,10 @@ class GitHubExtendedModelsTest {
     fun `validateAllowedEndpoint rejects non-GitHub redirect host`() {
         GitHubApiClient.validateAllowedEndpoint("https", "evil.example.com")
     }
+
+    @Test(expected = GitHubApiException::class)
+    fun `parseDiscussionsGraphQl throws GitHubApiException when GraphQL returns errors`() {
+        val errorPayload = """{"errors":[{"message":"Resource not accessible by personal access token"}]}"""
+        GitHubExtendedApi.parseDiscussionsGraphQl(errorPayload)
+    }
 }

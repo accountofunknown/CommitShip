@@ -1,18 +1,8 @@
 package io.commitship.app.ui
 
-import io.commitship.core.github.CreateRepoRequest
 import io.commitship.core.github.UpdateRepoRequest
-import io.commitship.core.github.GitHubApiClient
-import io.commitship.core.github.GitHubExtendedApi
-import io.commitship.core.github.GitHubIssueItem
-import io.commitship.core.github.GitHubPullRequestItem
-import io.commitship.core.github.GitHubRepo
 import io.commitship.core.github.WorkflowRun
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -54,7 +44,12 @@ internal fun GitHubHubController.refreshRepoDetailsAndTeamImpl() {
         _state.update { it.copy(loading = true, collaboratorsMessage = null) }
         try {
             val detail = extApi.getRepoDetails(repo.owner.login, repo.name)
-            val starred = runCatching { extApi.isRepoStarred(repo.owner.login, repo.name) }.getOrDefault(false)
+            val starred = try {
+                extApi.isRepoStarred(repo.owner.login, repo.name)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                false
+            }
             var collabMsg: String? = null
             val collabs = try {
                 extApi.listCollaborators(repo.owner.login, repo.name)
@@ -125,7 +120,12 @@ internal fun GitHubHubController.forkCurrentRepoImpl() {
 internal fun GitHubHubController.refreshWorkflowsImpl() {
     val repo = currentRepo() ?: return
     scope.launch {
-        val list = runCatching { extApi.listWorkflows(repo.owner.login, repo.name) }.getOrDefault(emptyList())
+        val list = try {
+            extApi.listWorkflows(repo.owner.login, repo.name)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            emptyList()
+        }
         if (!isStillCurrentRepo(repo)) return@launch
         _state.update { it.copy(workflows = list) }
     }
@@ -155,10 +155,13 @@ internal fun GitHubHubController.openRunInspectorImpl(run: WorkflowRun) {
     scope.launch {
         try {
             val jobs = extApi.listRunJobs(repo.owner.login, repo.name, run.id)
-            val artifacts = runCatching {
+            val artifacts = try {
                 extApi.listRunArtifacts(repo.owner.login, repo.name, run.id)
-            }.getOrDefault(emptyList())
-            if (!isStillCurrentRepo(repo)) return@launch
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                emptyList()
+            }
+            if (!isStillCurrentRepo(repo) || _state.value.runInspector?.run?.id != run.id) return@launch
             _state.update {
                 it.copy(
                     runInspector = WorkflowRunInspectorState(
@@ -255,6 +258,7 @@ internal fun GitHubHubController.refreshNotificationsImpl() {
         _state.update { it.copy(notificationsLoading = true, notificationsError = null) }
         try {
             val items = extApi.listNotifications(includeRead = includeRead, perPage = 40, page = 1)
+            if (_state.value.showAllNotifications != includeRead) return@launch
             _state.update {
                 it.copy(
                     notificationsLoading = false,
@@ -357,11 +361,12 @@ internal fun GitHubHubController.searchCodeImpl(query: String) {
             codeSearchTotal = if (trimmed.isEmpty()) 0 else it.codeSearchTotal,
         )
     }
+    codeSearchJob?.cancel()
     if (trimmed.isEmpty()) return
-    scope.launch {
+    codeSearchJob = scope.launch {
         try {
             val res = extApi.searchRepositoryCode(repo.owner.login, repo.name, trimmed)
-            if (!isStillCurrentRepo(repo)) return@launch
+            if (!isStillCurrentRepo(repo) || _state.value.codeSearchQuery.trim() != trimmed) return@launch
             _state.update {
                 it.copy(
                     codeSearchLoading = false,
@@ -372,7 +377,7 @@ internal fun GitHubHubController.searchCodeImpl(query: String) {
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            if (!isStillCurrentRepo(repo)) return@launch
+            if (!isStillCurrentRepo(repo) || _state.value.codeSearchQuery.trim() != trimmed) return@launch
             _state.update {
                 it.copy(
                     codeSearchLoading = false,

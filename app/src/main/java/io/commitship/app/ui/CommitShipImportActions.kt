@@ -4,45 +4,18 @@ import android.app.Application
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
-import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import io.commitship.app.data.RepoPreferencesStore
-import io.commitship.app.data.DraftSaveResult
-import io.commitship.app.data.PersistedEditorDraft
-import io.commitship.app.data.StagingDraftStore
-import io.commitship.app.data.ThemePreference
-import io.commitship.app.security.SecureTokenStore
-import io.commitship.core.git.ChangeType
-import io.commitship.core.git.FileDiffItem
 import io.commitship.core.git.SecretContentScanner
 import io.commitship.core.git.StagedFile
-import io.commitship.core.git.StaleEditDetector
-import io.commitship.core.git.SyncMode
 import io.commitship.core.git.UnifiedDiffGenerator
 import io.commitship.core.git.ZipArchiveImporter
-import io.commitship.core.github.AtomicCommitOrchestrator
-import io.commitship.core.github.AtomicCommitOutcome
-import io.commitship.core.github.AtomicCommitRequest
-import io.commitship.core.github.CommitStage
-import io.commitship.core.github.CreateReleaseRequest
-import io.commitship.core.github.GitHubApiClient
-import io.commitship.core.github.GitHubExtendedApi
-import io.commitship.core.github.GitHubRepo
+import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 
@@ -63,6 +36,8 @@ fun CommitShipViewModel.importZipFromUri(uri: Uri, unwrapOverride: Boolean? = nu
         try {
             val fileName = resolveDisplayName(app, uri) ?: "archive.zip"
             val stateNow = _uiState.value
+            val targetRepoFullName = stateNow.selectedRepo?.fullName
+            val targetBranch = stateNow.selectedBranch
             val rules = stateNow.repoDefaults.executableRules
             val remoteTopFolders = stateNow.remoteTree
                 .mapNotNull { entry ->
@@ -83,12 +58,15 @@ fun CommitShipViewModel.importZipFromUri(uri: Uri, unwrapOverride: Boolean? = nu
                     .sortedBy { it.path.count { ch -> ch == '/' } }
                     .take(10)
                 for (entry in giEntries) {
-                    val content = runCatching {
+                    val content = try {
                         val bytes = blobCache[entry.sha]
                             ?: api.getBlobContent(repo.owner.login, repo.name, entry.sha)
-                                .also { blobCache[entry.sha] = it }
+                                .also { putBlobCache(entry.sha, it) }
                         if (UnifiedDiffGenerator.isBinary(bytes)) null else bytes.decodeToString()
-                    }.getOrNull()
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        null
+                    }
                     if (!content.isNullOrBlank()) {
                         val dir = if (entry.path == ".gitignore") "" else entry.path.removeSuffix("/.gitignore")
                         remoteGitIgnoreFiles[dir] = content
@@ -108,6 +86,12 @@ fun CommitShipViewModel.importZipFromUri(uri: Uri, unwrapOverride: Boolean? = nu
                         trackedRemotePaths = trackedRemotePaths,
                     )
                 } ?: error("Unable to open selected ZIP archive")
+            }
+
+            if (_uiState.value.selectedRepo?.fullName != targetRepoFullName ||
+                _uiState.value.selectedBranch != targetBranch
+            ) {
+                return@launch
             }
 
             // Ask before unwrapping when a ZIP has a single top-level folder that doesn't exist yet in the repo
@@ -183,13 +167,17 @@ fun CommitShipViewModel.dismissPendingSingleFiles() {
 
 fun CommitShipViewModel.confirmSingleFiles(entries: List<PendingSingleFile>) {
     val app = getApplication<Application>()
+    val snap = _uiState.value
+    val targetRepoFullName = snap.selectedRepo?.fullName
+    val targetBranch = snap.selectedBranch
     viewModelScope.launch {
         _uiState.update { it.copy(pendingSingleFiles = emptyList(), workspaceLoading = true) }
         try {
             val rules = _uiState.value.repoDefaults.executableRules
-            val (newFiles, blockedPaths) = withContext(Dispatchers.IO) {
+            val (newFiles, blockedPaths, newSecretFindings) = withContext(Dispatchers.IO) {
                 val map = linkedMapOf<String, StagedFile>()
                 val blocked = mutableListOf<String>()
+                val readBuffer = ByteArray(8192)
                 for (entry in entries) {
                     val normalized = ZipArchiveImporter.validateAndNormalizePath(
                         entry.targetRepoPath,
@@ -199,11 +187,20 @@ fun CommitShipViewModel.confirmSingleFiles(entries: List<PendingSingleFile>) {
                         blocked.add(normalized)
                         continue
                     }
-                    val bytes = app.contentResolver.openInputStream(entry.uri)?.use { it.readBytes() }
-                        ?: error("Cannot read ${entry.displayName}")
-                    if (bytes.size > ZipArchiveImporter.DEFAULT_MAX_SINGLE_FILE_BYTES) {
-                        error("${entry.displayName} exceeds 15 MB single-file limit")
-                    }
+                    val bytes = app.contentResolver.openInputStream(entry.uri)?.use { stream ->
+                        val baos = ByteArrayOutputStream()
+                        var total = 0L
+                        while (true) {
+                            val read = stream.read(readBuffer)
+                            if (read == -1) break
+                            total += read
+                            if (total > ZipArchiveImporter.DEFAULT_MAX_SINGLE_FILE_BYTES) {
+                                error("${entry.displayName} exceeds 15 MB single-file limit")
+                            }
+                            baos.write(readBuffer, 0, read)
+                        }
+                        baos.toByteArray()
+                    } ?: error("Cannot read ${entry.displayName}")
                     val staged = ZipArchiveImporter.stageSingleFile(
                         repoPath = normalized,
                         bytes = bytes,
@@ -211,7 +208,13 @@ fun CommitShipViewModel.confirmSingleFiles(entries: List<PendingSingleFile>) {
                     )
                     map[staged.path] = staged
                 }
-                map to blocked
+                val secrets = SecretContentScanner.scanAll(map)
+                Triple(map, blocked, secrets)
+            }
+            if (_uiState.value.selectedRepo?.fullName != targetRepoFullName ||
+                _uiState.value.selectedBranch != targetBranch
+            ) {
+                return@launch
             }
             if (newFiles.isEmpty()) {
                 _uiState.update {
@@ -232,7 +235,6 @@ fun CommitShipViewModel.confirmSingleFiles(entries: List<PendingSingleFile>) {
                     if (!containsKey(path)) put(path, remoteShaByPath[path])
                 }
             }
-            val newSecretFindings = SecretContentScanner.scanAll(newFiles)
             _uiState.update {
                 StagingStateReducer.recomputeDiff(
                     it.copy(

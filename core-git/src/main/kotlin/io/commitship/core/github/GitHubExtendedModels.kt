@@ -236,11 +236,6 @@ data class RepoWorkflowsResponse(
 )
 
 @Serializable
-data class DispatchWorkflowRequest(
-    val ref: String,
-)
-
-@Serializable
 data class WorkflowStepItem(
     val name: String,
     val status: String = "",

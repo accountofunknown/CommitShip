@@ -68,7 +68,10 @@ fun NotificationsSheet(
                     Text("Notifications", style = MaterialTheme.typography.titleMedium)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onMarkAllRead) {
+                    TextButton(
+                        onClick = onMarkAllRead,
+                        enabled = hubState.notifications.any { it.unread },
+                    ) {
                         Icon(Icons.Default.DoneAll, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
                         Text("Mark all")

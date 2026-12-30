@@ -1,5 +1,6 @@
 package io.commitship.app.ui.screens
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -14,12 +15,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
@@ -45,8 +43,6 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -55,9 +51,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -90,7 +84,6 @@ import io.commitship.app.ui.editor.CodeSyntaxVisualTransformation
 import io.commitship.app.ui.editor.EditorColorTheme
 import io.commitship.app.ui.editor.syntaxPaletteForTheme
 import io.commitship.app.ui.theme.MonoCodeStyle
-import io.commitship.app.ui.theme.MonoPathStyle
 import io.commitship.core.git.EditorTextActions
 
 private val QUICK_SYMBOLS = listOf(
@@ -206,8 +199,8 @@ private fun CodeEditorWorkspace(
     val undoStack = remember(session.path, session.originalContent) { mutableStateListOf<String>() }
     val redoStack = remember(session.path, session.originalContent) { mutableStateListOf<String>() }
 
-    var wordWrap by remember { mutableStateOf(true) }
-    var fontSizeSp by remember { mutableIntStateOf(13) }
+    var wordWrap by rememberSaveable { mutableStateOf(true) }
+    var fontSizeSp by rememberSaveable { mutableIntStateOf(13) }
     var showFindBar by remember { mutableStateOf(false) }
     var findQuery by remember { mutableStateOf("") }
     var replaceQuery by remember { mutableStateOf("") }
@@ -583,6 +576,7 @@ private fun CodeEditorWorkspace(
                                 currentMatchIndex = 0
                             },
                             label = { Text(if (regexInvalid) "Invalid regex" else "Find (${matchRanges.size})") },
+                            isError = regexInvalid,
                             singleLine = true,
                             modifier = Modifier.weight(1f),
                         )
@@ -753,7 +747,7 @@ private fun CodeEditorWorkspace(
                         }
                         Text(
                             text = gutterText,
-                            style = codeStyle.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+                            style = codeStyle.copy(color = editorFg.copy(alpha = 0.55f)),
                         )
                     }
 

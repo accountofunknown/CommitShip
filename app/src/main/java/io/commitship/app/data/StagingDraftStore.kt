@@ -141,11 +141,12 @@ class StagingDraftStore(context: Context) {
                 openEditorTabs = openEditorTabs,
                 files = entries,
             )
+            val encodedManifest = json.encodeToString(manifest)
             val tempManifest = File(dir, "${MANIFEST_FILE}.tmp")
-            tempManifest.writeText(json.encodeToString(manifest), Charsets.UTF_8)
+            tempManifest.writeText(encodedManifest, Charsets.UTF_8)
             val liveManifest = File(dir, MANIFEST_FILE)
             if (!tempManifest.renameTo(liveManifest)) {
-                liveManifest.writeText(tempManifest.readText(Charsets.UTF_8), Charsets.UTF_8)
+                liveManifest.writeText(encodedManifest, Charsets.UTF_8)
                 tempManifest.delete()
             }
 
@@ -170,6 +171,9 @@ class StagingDraftStore(context: Context) {
             val blobsDir = File(dir, BLOBS_DIR)
             val restoredFiles = linkedMapOf<String, StagedFile>()
             for (entry in manifest.files) {
+                if (!SHA1_HEX_REGEX.matches(entry.blobSha) || entry.storageName != "${entry.blobSha}.bin") {
+                    continue
+                }
                 val blobFile = File(blobsDir, entry.storageName)
                 if (!blobFile.exists()) continue
                 val bytes = blobFile.readBytes()
@@ -208,10 +212,11 @@ class StagingDraftStore(context: Context) {
                 return@runCatching
             }
             dir.mkdirs()
+            val encodedDraft = json.encodeToString(draft)
             val tempDraft = File(dir, "${EDITOR_DRAFT_FILE}.tmp")
-            tempDraft.writeText(json.encodeToString(draft), Charsets.UTF_8)
+            tempDraft.writeText(encodedDraft, Charsets.UTF_8)
             if (!tempDraft.renameTo(draftFile)) {
-                draftFile.writeText(tempDraft.readText(Charsets.UTF_8), Charsets.UTF_8)
+                draftFile.writeText(encodedDraft, Charsets.UTF_8)
                 tempDraft.delete()
             }
         }
@@ -255,5 +260,6 @@ class StagingDraftStore(context: Context) {
         private const val EDITOR_DRAFT_FILE = "editor_draft.json"
         private const val BLOBS_DIR = "blobs"
         private const val MAX_PERSISTED_BYTES = 40L * 1024L * 1024L
+        private val SHA1_HEX_REGEX = Regex("^[0-9a-f]{40}$")
     }
 }

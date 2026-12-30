@@ -11,7 +11,7 @@ FOSS Android utility (GPL-3.0-or-later) for pushing clean, atomic Git commits di
   - **Stale-Edit Guard** records each staged file's remote base SHA and flags conflicting files if the remote branch changed after refresh.
   - **Safe Unwrapping & Secret Blocklist** avoids unwrapping folders that already exist in the target repo, rejects path-traversal/zip-bomb archives, and blocks accidental uploads of keystores, `.env`, `local.properties`, and `build/` directories.
 - **Executable Bit Preservation & Conflict Guard**: Automatically assigns Git mode `100755` to `gradlew`, `*.sh`, and existing executable remote files, and verifies remote `HEAD` has not moved before committing (never force-pushes by default).
-- **Tags, Releases & Live CI**: Create Git tags, publish GitHub Releases, and monitor GitHub Actions runs directly in-app.
+- **Full GitHub Hub & Live CI**: Manage Pull Requests (files, comments, reviews, merge, labels), Issues, Discussions, Branches (create, compare, merge, delete), Repository Code Search, Notifications inbox, Tags, GitHub Releases, and GitHub Actions workflows (dispatch, job/step logs, artifacts, re-run, cancel) directly in-app.
 
 ## Setup & GitHub Token Permissions
 1. Install the signed APK from GitHub Releases or the latest GitHub Actions artifact.

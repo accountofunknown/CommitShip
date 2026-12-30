@@ -19,8 +19,6 @@ class GitHubExtendedApi(
     private val api: GitHubApiClient,
 ) {
     private val baseUrl = GitHubApiClient.BASE_URL
-    private val graphJson = Json { ignoreUnknownKeys = true }
-
     // --- Repository Lifecycle & Team ---
 
     suspend fun createRepository(request: CreateRepoRequest): GitHubRepo =
@@ -341,8 +339,10 @@ class GitHubExtendedApi(
         fun filterPureIssues(items: List<GitHubIssueItem>): List<GitHubIssueItem> =
             items.filterNot { it.isPullRequest }
 
+        private val graphJson = Json { ignoreUnknownKeys = true }
+
         fun parseDiscussionsGraphQl(rawJson: String): List<DiscussionItem> {
-            val root = Json { ignoreUnknownKeys = true }.parseToJsonElement(rawJson).jsonObject
+            val root = graphJson.parseToJsonElement(rawJson).jsonObject
             val nodes = root["data"]
                 ?.let { it as? JsonObject }
                 ?.get("repository")
@@ -351,7 +351,18 @@ class GitHubExtendedApi(
                 ?.let { it as? JsonObject }
                 ?.get("nodes")
                 ?.jsonArray
-                ?: return emptyList()
+            if (nodes == null) {
+                val errMsg = (root["errors"] as? kotlinx.serialization.json.JsonArray)
+                    ?.firstOrNull()
+                    ?.let { it as? JsonObject }
+                    ?.get("message")
+                    ?.let { it as? JsonPrimitive }
+                    ?.contentOrNull
+                if (!errMsg.isNullOrBlank()) {
+                    throw GitHubApiException(200, "GraphQL error: $errMsg")
+                }
+                return emptyList()
+            }
 
             return nodes.mapNotNull { el ->
                 val obj = el as? JsonObject ?: return@mapNotNull null

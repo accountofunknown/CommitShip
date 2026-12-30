@@ -409,7 +409,7 @@ class GitHubApiClient(
         const val ALLOWED_HOST = "api.github.com"
         const val BASE_URL = "https://$ALLOWED_HOST"
         private const val API_VERSION = "2022-11-28"
-        private const val USER_AGENT = "CommitShip/2.1.1 (Android; FOSS)"
+        private const val USER_AGENT = "CommitShip/2.1.2 (Android; FOSS)"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
         fun validateAllowedEndpoint(scheme: String, host: String) {
@@ -425,6 +425,7 @@ class GitHubApiClient(
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(45, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)
+            .callTimeout(90, TimeUnit.SECONDS)
             .build()
     }
 }
@@ -438,7 +439,7 @@ internal fun decodeGitBlobContent(blob: GitBlobResponse): ByteArray {
     if (blob.encoding.isNotEmpty() && !blob.encoding.equals("base64", ignoreCase = true)) {
         throw IOException("Unsupported GitHub blob encoding '${blob.encoding}' for ${blob.sha}")
     }
-    val cleaned = blob.content.replace("\n", "").replace("\r", "")
+    val cleaned = buildString(blob.content.length) { for (ch in blob.content) { if (ch != '\n' && ch != '\r') append(ch) } }
     if (cleaned.isEmpty()) {
         if (blob.size > 0L) {
             throw IOException("GitHub returned empty content for non-empty blob ${blob.sha} (expected ${blob.size} bytes)")

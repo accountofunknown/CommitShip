@@ -5,9 +5,12 @@ import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import java.io.ByteArrayInputStream
@@ -20,6 +23,9 @@ internal fun SandboxedHtmlPreview(
     onConsoleMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val currentOnConsoleMessage by rememberUpdatedState(onConsoleMessage)
+    val loadKey = Pair(html, enableJs)
+
     AndroidView(
         modifier = modifier,
         factory = { context ->
@@ -32,6 +38,8 @@ internal fun SandboxedHtmlPreview(
                     allowContentAccess = false
                     blockNetworkLoads = true
                     domStorageEnabled = false
+                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    cacheMode = WebSettings.LOAD_NO_CACHE
                     builtInZoomControls = true
                     displayZoomControls = false
                 }
@@ -40,7 +48,7 @@ internal fun SandboxedHtmlPreview(
                         view: WebView?,
                         request: WebResourceRequest?,
                     ): Boolean {
-                        onConsoleMessage("[BLOCKED] Navigation blocked in offline preview")
+                        currentOnConsoleMessage("[BLOCKED] Navigation blocked in offline preview")
                         return true
                     }
 
@@ -58,17 +66,26 @@ internal fun SandboxedHtmlPreview(
                 webChromeClient = object : WebChromeClient() {
                     override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
                         if (consoleMessage != null) {
-                            onConsoleMessage("[${consoleMessage.messageLevel()}] ${consoleMessage.message()}")
+                            currentOnConsoleMessage("[${consoleMessage.messageLevel()}] ${consoleMessage.message()}")
                         }
                         return true
                     }
                 }
+                tag = loadKey
                 loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
             }
         },
         update = { webView ->
-            webView.settings.javaScriptEnabled = enableJs
-            webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+            if (webView.tag != loadKey) {
+                webView.tag = loadKey
+                webView.settings.javaScriptEnabled = enableJs
+                webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+            }
+        },
+        onRelease = { webView ->
+            webView.stopLoading()
+            webView.loadUrl("about:blank")
+            webView.destroy()
         },
     )
 }

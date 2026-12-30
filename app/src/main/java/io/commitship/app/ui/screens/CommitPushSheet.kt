@@ -1,5 +1,9 @@
 package io.commitship.app.ui.screens
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -54,22 +58,26 @@ fun CommitPushSheet(
     onWatchCi: () -> Unit,
 ) {
     val sheet = uiState.commitSheet
-    val selectedItems = uiState.diffResult?.items?.filter {
-        it.included && it.changeType != ChangeType.UNCHANGED
-    }.orEmpty()
+    val selectedItems = remember(uiState.diffResult) {
+        uiState.diffResult?.items?.filter {
+            it.included && it.changeType != ChangeType.UNCHANGED
+        }.orEmpty()
+    }
 
-    var title by remember { mutableStateOf("") }
-    var body by remember { mutableStateOf("") }
-    var createNewBranch by remember { mutableStateOf(false) }
-    var newBranchName by remember { mutableStateOf("commitship/update") }
-    var openPr by remember { mutableStateOf(true) }
-    val deletedCount = selectedItems.count { it.changeType == ChangeType.DELETED }
+    var title by rememberSaveable { mutableStateOf("") }
+    var body by rememberSaveable { mutableStateOf("") }
+    var createNewBranch by rememberSaveable { mutableStateOf(false) }
+    var newBranchName by rememberSaveable { mutableStateOf("commitship/update") }
+    var openPr by rememberSaveable { mutableStateOf(true) }
+    val deletedCount = remember(selectedItems) { selectedItems.count { it.changeType == ChangeType.DELETED } }
     var confirmDeletions by remember(deletedCount) { mutableStateOf(false) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

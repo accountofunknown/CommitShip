@@ -10,7 +10,7 @@ object SecretContentScanner {
 
     private const val MAX_SCAN_BYTES = 15 * 1024 * 1024 // Match ZipArchiveImporter single-file cap
     private const val CHUNK_BYTES = 256 * 1024
-    private const val OVERLAP_BYTES = 256
+    private const val OVERLAP_BYTES = 1024
     private const val BINARY_SAMPLE_BYTES = 8 * 1024
 
     private data class SecretPattern(
@@ -29,11 +29,11 @@ object SecretContentScanner {
         ),
         SecretPattern(
             label = "GitHub Personal Access Token",
-            regex = Regex("\\b(?:ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|gho_[A-Za-z0-9]{36}|ghs_[A-Za-z0-9]{36})\\b"),
+            regex = Regex("\\b(?:ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|gh[ousr]_[A-Za-z0-9]{36})\\b"),
         ),
         SecretPattern(
             label = "AWS Access Key ID",
-            regex = Regex("\\bAKIA[0-9A-Z]{16}\\b"),
+            regex = Regex("\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b"),
         ),
         SecretPattern(
             label = "Google API Key",
@@ -49,7 +49,7 @@ object SecretContentScanner {
         ),
         SecretPattern(
             label = "AI Provider API Key",
-            regex = Regex("\\b(?:sk-proj-[A-Za-z0-9\\-_]{20,}|sk-ant-[A-Za-z0-9\\-_]{20,}|gsk_[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{24,})\\b"),
+            regex = Regex("\\b(?:sk-(?:proj|svcacct|ant)-[A-Za-z0-9\\-_]{20,}|gsk_[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{24,})\\b"),
         ),
         SecretPattern(
             label = "Database / Broker URI with Credentials",
@@ -88,12 +88,7 @@ object SecretContentScanner {
 
         val bytes = file.content
         if (bytes.isEmpty() || bytes.size > MAX_SCAN_BYTES) return null
-        val sample = if (bytes.size > BINARY_SAMPLE_BYTES) {
-            bytes.copyOfRange(0, BINARY_SAMPLE_BYTES)
-        } else {
-            bytes
-        }
-        if (UnifiedDiffGenerator.isBinary(sample)) return null
+        if (UnifiedDiffGenerator.isBinary(bytes)) return null
 
         var offset = 0
         while (offset < bytes.size) {

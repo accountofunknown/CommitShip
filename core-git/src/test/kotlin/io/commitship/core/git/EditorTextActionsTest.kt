@@ -64,6 +64,12 @@ class EditorTextActionsTest {
         val bad = EditorTextActions.validateSyntax("fun a() {\n  val x = (1 + 2\n}", "A.kt")
         assertFalse(bad.valid)
         assertTrue(bad.message.contains("Unmatched") || bad.message.contains("Unclosed"))
+
+        // Apostrophes and unmatched delimiters inside comments must not break validation
+        val withComments = "fun ok() {\n  // don't trip on ( or ' here\n  /* block's [comment] */\n  val y = 1\n}"
+        assertTrue(EditorTextActions.validateSyntax(withComments, "A.kt").valid)
+        val pyComment = "def f():\n  # it's fine (\n  return (1 + 2)\n"
+        assertTrue(EditorTextActions.validateSyntax(pyComment, "main.py").valid)
     }
 
     @Test

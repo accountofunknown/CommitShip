@@ -57,6 +57,14 @@ object ZipArchiveImporter {
 
     private val DRIVE_LETTER_REGEX = Regex("^[A-Za-z]:.*")
 
+    private val SAFE_ENV_TEMPLATES = setOf(
+        ".env.example",
+        ".env.sample",
+        ".env.template",
+        ".env.dist",
+        ".env.defaults",
+    )
+
     private val ALWAYS_BLOCKED_DIRECTORY_SEGMENTS = setOf(
         ".gradle",
         ".idea",
@@ -124,6 +132,7 @@ object ZipArchiveImporter {
         var totalBytes = 0L
 
         ZipInputStream(inputStream).use { zis ->
+            val buffer = ByteArray(8192)
             var entry = zis.nextEntry
             while (entry != null) {
                 entryCount++
@@ -148,7 +157,6 @@ object ZipArchiveImporter {
                 }
 
                 val baos = ByteArrayOutputStream()
-                val buffer = ByteArray(8192)
                 var fileBytes = 0L
                 while (true) {
                     val read = zis.read(buffer)
@@ -321,7 +329,7 @@ object ZipArchiveImporter {
         if (isGradleBuildOutputPath(dirSegments)) return true
         val fileName = segments.lastOrNull().orEmpty().lowercase(Locale.US)
         if (fileName in SENSITIVE_EXACT_FILENAMES) return true
-        if (fileName.startsWith(".env.")) return true
+        if (fileName.startsWith(".env.") && fileName !in SAFE_ENV_TEMPLATES) return true
         if (SENSITIVE_EXTENSIONS.any { fileName.endsWith(it) }) return true
         return false
     }
@@ -347,7 +355,14 @@ object ZipArchiveImporter {
                     val suffix = rule.removePrefix("*")
                     fileName.endsWith(suffix)
                 }
-                rule.contains('/') -> path == rule
+                rule.contains('/') -> {
+                    if (rule.contains('*')) {
+                        val regexStr = Regex.escape(rule).replace("\*", "[^/]*")
+                        Regex("^$regexStr$").matches(path)
+                    } else {
+                        path == rule
+                    }
+                }
                 else -> fileName == rule
             }
         }

@@ -82,6 +82,7 @@ object StagingStateReducer {
             pendingZipUnwrap = null,
             stagedFiles = importResult.files,
             stagedBaseShas = baseShas,
+            explicitDeletions = state.explicitDeletions - importResult.files.keys,
             stalePaths = emptySet(),
             excludedPaths = secretFindings.keys,
             skippedSensitivePaths = combinedSkipped,

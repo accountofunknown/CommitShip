@@ -112,7 +112,7 @@ object UnifiedDiffGenerator {
 
         // Re-attach bounded leading/trailing context lines around the changed core
         val leadContextStart = max(0, prefix - contextLines)
-        val trailContextEnd = min(oldLines.size, oldCoreEnd + contextLines)
+        val trailContextEnd = if (truncated) oldCoreEnd else min(oldLines.size, oldCoreEnd + contextLines)
 
         val fullOps = ArrayList<DiffLine>(
             (prefix - leadContextStart) + coreOps.size + (trailContextEnd - oldCoreEnd)
@@ -179,10 +179,10 @@ object UnifiedDiffGenerator {
 
         for (range in ranges) {
             val slice = ops.subList(range.first, range.last + 1)
-            val firstOld = slice.firstOrNull { it.oldLineNumber != null }?.oldLineNumber ?: 1
-            val firstNew = slice.firstOrNull { it.newLineNumber != null }?.newLineNumber ?: 1
             val oldCount = slice.count { it.oldLineNumber != null }
             val newCount = slice.count { it.newLineNumber != null }
+            val firstOld = slice.firstOrNull { it.oldLineNumber != null }?.oldLineNumber ?: if (oldCount == 0) 0 else 1
+            val firstNew = slice.firstOrNull { it.newLineNumber != null }?.newLineNumber ?: if (newCount == 0) 0 else 1
 
             resultLines.add(
                 DiffLine(

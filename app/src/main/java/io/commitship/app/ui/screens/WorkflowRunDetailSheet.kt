@@ -63,7 +63,7 @@ fun WorkflowRunDetailSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                text = run.displayTitle.ifBlank { run.name.ifBlank { "Workflow Run #${run.runNumber}" } },
+                text = run.displayTitle?.ifBlank { null } ?: run.name?.ifBlank { null } ?: "Workflow Run #${run.runNumber}",
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

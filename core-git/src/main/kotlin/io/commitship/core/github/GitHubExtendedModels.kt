@@ -83,7 +83,7 @@ data class CommitStats(
 @Serializable
 data class CommitDetailResponse(
     val sha: String,
-    val commit: CommitSummary,
+    val commit: CommitInner,
     @SerialName("html_url") val htmlUrl: String = "",
     val stats: CommitStats = CommitStats(),
     val files: List<CommitFileChange> = emptyList(),

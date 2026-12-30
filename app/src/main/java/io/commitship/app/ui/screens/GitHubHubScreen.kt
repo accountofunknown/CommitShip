@@ -556,12 +556,12 @@ private fun GitBranchesCommitsPane(
                             fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
                         )
                         Text(
-                            text = branch.commit.sha.take(7) + if (branch.protectedBranch) " · protected" else "",
+                            text = branch.commit.sha.take(7) + if (branch.protected) " · protected" else "",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    if (!isDefault && !branch.protectedBranch) {
+                    if (!isDefault && !branch.protected) {
                         IconButton(onClick = { onRequestDeleteBranch(branch.name) }) {
                             Icon(
                                 Icons.Default.Delete,

@@ -110,6 +110,7 @@ object ZipArchiveImporter {
         unwrapSingleTopFolder: Boolean = true,
         blockSensitiveFiles: Boolean = true,
         repoGitIgnoreContent: String? = null,
+        repoGitIgnoreFiles: Map<String, String> = emptyMap(),
         maxEntries: Int = DEFAULT_MAX_ENTRIES,
         maxTotalBytes: Long = DEFAULT_MAX_TOTAL_BYTES,
         maxSingleFileBytes: Long = DEFAULT_MAX_SINGLE_FILE_BYTES,
@@ -178,11 +179,31 @@ object ZipArchiveImporter {
         val unwrappableRoot = detectedTop?.takeUnless { it in existingRemoteTopFolders }
         val commonRoot = if (unwrapSingleTopFolder) unwrappableRoot else null
 
-        val zipGitIgnoreKey = if (commonRoot != null) "$commonRoot/.gitignore" else ".gitignore"
-        val zipGitIgnoreContent = rawFiles[zipGitIgnoreKey]?.let { bytes ->
-            if (UnifiedDiffGenerator.isBinary(bytes)) null else bytes.decodeToString()
+        val scopedGitIgnores = linkedMapOf<String, String>()
+        if (!repoGitIgnoreContent.isNullOrBlank()) {
+            scopedGitIgnores[""] = repoGitIgnoreContent
         }
-        val gitIgnoreMatcher = GitIgnoreMatcher.parse(repoGitIgnoreContent, zipGitIgnoreContent)
+        for ((dir, content) in repoGitIgnoreFiles) {
+            if (content.isNotBlank()) {
+                val cleanDir = dir.trim('/')
+                val existing = scopedGitIgnores[cleanDir]
+                scopedGitIgnores[cleanDir] = if (existing.isNullOrBlank()) content else "$existing\n$content"
+            }
+        }
+        for ((rawPath, bytes) in rawFiles) {
+            val candidate = if (commonRoot != null) rawPath.removePrefix("$commonRoot/") else rawPath
+            if (candidate == ".gitignore" || candidate.endsWith("/.gitignore")) {
+                if (!UnifiedDiffGenerator.isBinary(bytes)) {
+                    val content = bytes.decodeToString()
+                    if (content.isNotBlank()) {
+                        val dir = if (candidate == ".gitignore") "" else candidate.removeSuffix("/.gitignore")
+                        val existing = scopedGitIgnores[dir]
+                        scopedGitIgnores[dir] = if (existing.isNullOrBlank()) content else "$existing\n$content"
+                    }
+                }
+            }
+        }
+        val gitIgnoreMatcher = GitIgnoreMatcher.parseScoped(scopedGitIgnores)
 
         val staged = linkedMapOf<String, StagedFile>()
 

@@ -1,6 +1,7 @@
 package io.commitship.app.ui.screens
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -251,6 +252,10 @@ private fun CodeEditorWorkspace(
         } else {
             action()
         }
+    }
+
+    BackHandler(enabled = isDirty) {
+        requestProtectedExit(onClose)
     }
 
     fun applyTextResult(res: io.commitship.core.git.TextEditResult) {

@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,6 +48,7 @@ fun NotificationsSheet(
     onToggleShowAll: (Boolean) -> Unit,
     onMarkRead: (String) -> Unit,
     onMarkAllRead: () -> Unit,
+    onLoadMore: () -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -92,7 +94,24 @@ fun NotificationsSheet(
 
             Spacer(Modifier.height(8.dp))
 
-            if (hubState.notificationsLoading) {
+            val notifError = hubState.notificationsError
+            if (!notifError.isNullOrBlank()) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
+                ) {
+                    Text(
+                        text = notifError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            }
+
+            if (hubState.notificationsLoading && hubState.notifications.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -101,7 +120,7 @@ fun NotificationsSheet(
                 ) {
                     CircularProgressIndicator()
                 }
-            } else if (hubState.notifications.isEmpty()) {
+            } else if (hubState.notifications.isEmpty() && notifError.isNullOrBlank()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -167,6 +186,17 @@ fun NotificationsSheet(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                            }
+                        }
+                    }
+                    if (hubState.hasMoreNotifications) {
+                        item {
+                            OutlinedButton(
+                                onClick = onLoadMore,
+                                enabled = !hubState.notificationsLoading,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(if (hubState.notificationsLoading) "Loading..." else "Load more notifications")
                             }
                         }
                     }

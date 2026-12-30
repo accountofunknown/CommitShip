@@ -476,15 +476,23 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                     }
                     .toSet()
 
-                val remoteGitIgnore = stateNow.selectedRepo?.let { repo ->
-                    val giEntry = stateNow.remoteTree.firstOrNull { it.path == ".gitignore" && it.type == "blob" }
-                    giEntry?.let { entry ->
-                        runCatching {
+                val remoteGitIgnoreFiles = linkedMapOf<String, String>()
+                stateNow.selectedRepo?.let { repo ->
+                    val giEntries = stateNow.remoteTree
+                        .filter { it.type == "blob" && (it.path == ".gitignore" || it.path.endsWith("/.gitignore")) }
+                        .sortedBy { it.path.count { ch -> ch == '/' } }
+                        .take(10)
+                    for (entry in giEntries) {
+                        val content = runCatching {
                             val bytes = blobCache[entry.sha]
                                 ?: api.getBlobContent(repo.owner.login, repo.name, entry.sha)
                                     .also { blobCache[entry.sha] = it }
                             if (UnifiedDiffGenerator.isBinary(bytes)) null else bytes.decodeToString()
                         }.getOrNull()
+                        if (!content.isNullOrBlank()) {
+                            val dir = if (entry.path == ".gitignore") "" else entry.path.removeSuffix("/.gitignore")
+                            remoteGitIgnoreFiles[dir] = content
+                        }
                     }
                 }
 
@@ -496,7 +504,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                             executableRules = rules,
                             existingRemoteTopFolders = remoteTopFolders,
                             unwrapSingleTopFolder = shouldUnwrap,
-                            repoGitIgnoreContent = remoteGitIgnore,
+                            repoGitIgnoreFiles = remoteGitIgnoreFiles,
                         )
                     } ?: error("Unable to open selected ZIP archive")
                 }

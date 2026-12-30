@@ -109,4 +109,38 @@ class GitIgnoreAndSecretScannerTest {
         val finding = SecretContentScanner.scanFile(largeFile)
         assertEquals("GitHub Personal Access Token", finding)
     }
+
+    @Test
+    fun `GitIgnoreMatcher parseScoped and ZipArchiveImporter respect nested subdirectory gitignore`() {
+        val matcher = GitIgnoreMatcher.parseScoped(
+            mapOf(
+                "" to "*.tmp
+",
+                "sub" to "*.bak
+!keep.tmp
+",
+            )
+        )
+        assertTrue(matcher.isIgnored("root.tmp"))
+        assertTrue(matcher.isIgnored("sub/other.tmp"))
+        assertFalse(matcher.isIgnored("sub/keep.tmp"))
+        assertTrue(matcher.isIgnored("sub/cache.bak"))
+        assertFalse(matcher.isIgnored("root.bak"))
+
+        val zip = buildZip(
+            mapOf(
+                "sub/.gitignore" to "*.bak
+".toByteArray(),
+                "sub/keep.txt" to "ok".toByteArray(),
+                "sub/drop.bak" to "skip".toByteArray(),
+                "top.bak" to "keep outside sub".toByteArray(),
+            )
+        )
+        val result = ZipArchiveImporter.importZip(
+            inputStream = ByteArrayInputStream(zip),
+            unwrapSingleTopFolder = false,
+        )
+        assertEquals(setOf("sub/.gitignore", "sub/keep.txt", "top.bak"), result.files.keys)
+        assertEquals(listOf("sub/drop.bak"), result.skippedGitIgnorePaths)
+    }
 }

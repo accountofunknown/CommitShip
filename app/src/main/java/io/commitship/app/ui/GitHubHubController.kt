@@ -34,12 +34,18 @@ class GitHubHubController(
     private val _state = MutableStateFlow(GitHubHubState())
     val state: StateFlow<GitHubHubState> = _state.asStateFlow()
 
+    private fun isStillCurrentRepo(repo: GitHubRepo): Boolean =
+        currentRepo()?.fullName == repo.fullName
+
     fun resetForRepoChange() {
         _state.update {
             GitHubHubState(
                 activeSection = it.activeSection,
                 notifications = it.notifications,
                 showAllNotifications = it.showAllNotifications,
+                notificationsPage = it.notificationsPage,
+                hasMoreNotifications = it.hasMoreNotifications,
+                notificationsError = it.notificationsError,
             )
         }
     }
@@ -105,7 +111,7 @@ class GitHubHubController(
                 val sha = api.getBranchHeadSha(repo.owner.login, repo.name, fromBranch)
                 api.createBranchRef(repo.owner.login, repo.name, clean, sha)
                 onSnackbar("Created branch $clean from $fromBranch")
-                onRefreshBranchesAndTree()
+                if (isStillCurrentRepo(repo)) onRefreshBranchesAndTree()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 onSnackbar("Create branch failed: ${e.message}")
@@ -122,7 +128,7 @@ class GitHubHubController(
             try {
                 extApi.deleteBranch(repo.owner.login, repo.name, branchName, repo.defaultBranch)
                 onSnackbar("Deleted branch $branchName")
-                onRefreshBranchesAndTree()
+                if (isStillCurrentRepo(repo)) onRefreshBranchesAndTree()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 onSnackbar("Delete branch failed: ${e.message}")
@@ -145,7 +151,7 @@ class GitHubHubController(
                     commitMessage = message.trim().ifBlank { null },
                 )
                 onSnackbar("Merged $head into $base (${res.sha.take(7)})")
-                onRefreshBranchesAndTree()
+                if (isStillCurrentRepo(repo)) onRefreshBranchesAndTree()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 onSnackbar("Merge failed: ${e.message}")
@@ -161,9 +167,11 @@ class GitHubHubController(
             _state.update { it.copy(loading = true, compareBase = base, compareHead = head) }
             try {
                 val result = extApi.compareBranches(repo.owner.login, repo.name, base, head)
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { it.copy(loading = false, compareResult = result) }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { it.copy(loading = false) }
                 onSnackbar("Compare failed: ${e.message}")
             }
@@ -180,9 +188,11 @@ class GitHubHubController(
             _state.update { it.copy(commitDetailLoading = true, commitDetail = null) }
             try {
                 val detail = extApi.getCommitDetail(repo.owner.login, repo.name, sha)
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { it.copy(commitDetailLoading = false, commitDetail = detail) }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { it.copy(commitDetailLoading = false) }
                 onSnackbar("Commit details failed: ${e.message}")
             }
@@ -206,12 +216,51 @@ class GitHubHubController(
         scope.launch {
             _state.update { it.copy(loading = true) }
             try {
-                val prs = extApi.listPullRequests(repo.owner.login, repo.name, state = filter)
-                _state.update { it.copy(loading = false, pullRequests = prs) }
+                val prs = extApi.listPullRequests(repo.owner.login, repo.name, state = filter, perPage = 40, page = 1)
+                if (!isStillCurrentRepo(repo)) return@launch
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        pullRequests = prs,
+                        prPage = 1,
+                        hasMorePrs = prs.size >= 40,
+                    )
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { it.copy(loading = false) }
                 onSnackbar("Pull requests error: ${e.message}")
+            }
+        }
+    }
+
+    fun loadMorePullRequests() {
+        val repo = currentRepo() ?: return
+        val snap = _state.value
+        if (snap.loading || !snap.hasMorePrs) return
+        val nextPage = snap.prPage + 1
+        val filter = snap.prFilterState
+        scope.launch {
+            _state.update { it.copy(loading = true) }
+            try {
+                val more = extApi.listPullRequests(repo.owner.login, repo.name, state = filter, perPage = 40, page = nextPage)
+                if (!isStillCurrentRepo(repo)) return@launch
+                _state.update { cur ->
+                    val existingNums = cur.pullRequests.mapTo(hashSetOf()) { it.number }
+                    val merged = cur.pullRequests + more.filter { it.number !in existingNums }
+                    cur.copy(
+                        loading = false,
+                        pullRequests = merged,
+                        prPage = nextPage,
+                        hasMorePrs = more.size >= 40,
+                    )
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (!isStillCurrentRepo(repo)) return@launch
+                _state.update { it.copy(loading = false) }
+                onSnackbar("Load more PRs error: ${e.message}")
             }
         }
     }
@@ -230,7 +279,7 @@ class GitHubHubController(
                     base = base.trim(),
                 )
                 onSnackbar("Opened PR #${created.number}")
-                refreshPullRequests()
+                if (isStillCurrentRepo(repo)) refreshPullRequests()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 onSnackbar("Create PR failed: ${e.message}")
@@ -247,6 +296,7 @@ class GitHubHubController(
             try {
                 val files = extApi.getPullRequestFiles(repo.owner.login, repo.name, pr.number)
                 val comments = extApi.listIssueComments(repo.owner.login, repo.name, pr.number)
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update {
                     it.copy(
                         selectedPrDetail = PullRequestDetailState(
@@ -259,6 +309,7 @@ class GitHubHubController(
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { s ->
                     s.copy(selectedPrDetail = s.selectedPrDetail?.copy(loading = false))
                 }
@@ -280,12 +331,14 @@ class GitHubHubController(
             try {
                 extApi.createIssueComment(repo.owner.login, repo.name, number, clean)
                 val updatedComments = extApi.listIssueComments(repo.owner.login, repo.name, number)
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { s ->
                     s.copy(selectedPrDetail = s.selectedPrDetail?.copy(comments = updatedComments, actionBusy = false))
                 }
                 onSnackbar("Comment posted on PR #$number")
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { s -> s.copy(selectedPrDetail = s.selectedPrDetail?.copy(actionBusy = false)) }
                 onSnackbar("Comment failed: ${e.message}")
             }
@@ -298,10 +351,12 @@ class GitHubHubController(
             _state.update { s -> s.copy(selectedPrDetail = s.selectedPrDetail?.copy(actionBusy = true)) }
             try {
                 extApi.createPullRequestReview(repo.owner.login, repo.name, number, event, body.trim())
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { s -> s.copy(selectedPrDetail = s.selectedPrDetail?.copy(actionBusy = false)) }
                 onSnackbar("Submitted $event review on PR #$number")
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { s -> s.copy(selectedPrDetail = s.selectedPrDetail?.copy(actionBusy = false)) }
                 onSnackbar("Review failed: ${e.message}")
             }
@@ -321,11 +376,13 @@ class GitHubHubController(
                     commitTitle = commitTitle?.trim()?.ifBlank { null },
                 )
                 onSnackbar(res.message.ifBlank { "Merged PR #$number ($method)" })
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { it.copy(selectedPrDetail = null) }
                 refreshPullRequests()
                 onRefreshBranchesAndTree()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { s -> s.copy(selectedPrDetail = s.selectedPrDetail?.copy(actionBusy = false)) }
                 onSnackbar("Merge PR failed: ${e.message}")
             }
@@ -338,6 +395,7 @@ class GitHubHubController(
             _state.update { s -> s.copy(selectedPrDetail = s.selectedPrDetail?.copy(actionBusy = true)) }
             try {
                 val updated = extApi.updatePullRequestState(repo.owner.login, repo.name, number, newState)
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { s ->
                     s.copy(selectedPrDetail = s.selectedPrDetail?.copy(pr = updated, actionBusy = false))
                 }
@@ -345,6 +403,7 @@ class GitHubHubController(
                 refreshPullRequests()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { s -> s.copy(selectedPrDetail = s.selectedPrDetail?.copy(actionBusy = false)) }
                 onSnackbar("Update PR failed: ${e.message}")
             }
@@ -364,12 +423,51 @@ class GitHubHubController(
         scope.launch {
             _state.update { it.copy(loading = true) }
             try {
-                val items = extApi.listIssues(repo.owner.login, repo.name, state = filter)
-                _state.update { it.copy(loading = false, issues = items) }
+                val items = extApi.listIssues(repo.owner.login, repo.name, state = filter, perPage = 40, page = 1)
+                if (!isStillCurrentRepo(repo)) return@launch
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        issues = items,
+                        issuePage = 1,
+                        hasMoreIssues = items.size >= 20,
+                    )
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { it.copy(loading = false) }
                 onSnackbar("Issues error: ${e.message}")
+            }
+        }
+    }
+
+    fun loadMoreIssues() {
+        val repo = currentRepo() ?: return
+        val snap = _state.value
+        if (snap.loading || !snap.hasMoreIssues) return
+        val nextPage = snap.issuePage + 1
+        val filter = snap.issueFilterState
+        scope.launch {
+            _state.update { it.copy(loading = true) }
+            try {
+                val more = extApi.listIssues(repo.owner.login, repo.name, state = filter, perPage = 40, page = nextPage)
+                if (!isStillCurrentRepo(repo)) return@launch
+                _state.update { cur ->
+                    val existingNums = cur.issues.mapTo(hashSetOf()) { it.number }
+                    val merged = cur.issues + more.filter { it.number !in existingNums }
+                    cur.copy(
+                        loading = false,
+                        issues = merged,
+                        issuePage = nextPage,
+                        hasMoreIssues = more.size >= 20,
+                    )
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (!isStillCurrentRepo(repo)) return@launch
+                _state.update { it.copy(loading = false) }
+                onSnackbar("Load more issues error: ${e.message}")
             }
         }
     }
@@ -384,7 +482,7 @@ class GitHubHubController(
             try {
                 val created = extApi.createIssue(repo.owner.login, repo.name, cleanTitle, body.trim(), labels)
                 onSnackbar("Created issue #${created.number}")
-                refreshIssues()
+                if (isStillCurrentRepo(repo)) refreshIssues()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 onSnackbar("Create issue failed: ${e.message}")
@@ -400,6 +498,7 @@ class GitHubHubController(
         scope.launch {
             try {
                 val comments = extApi.listIssueComments(repo.owner.login, repo.name, issue.number)
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update {
                     it.copy(
                         selectedIssueDetail = IssueDetailState(
@@ -411,6 +510,7 @@ class GitHubHubController(
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { s -> s.copy(selectedIssueDetail = s.selectedIssueDetail?.copy(loading = false)) }
                 onSnackbar("Issue comments error: ${e.message}")
             }
@@ -430,12 +530,14 @@ class GitHubHubController(
             try {
                 extApi.createIssueComment(repo.owner.login, repo.name, number, clean)
                 val updated = extApi.listIssueComments(repo.owner.login, repo.name, number)
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { s ->
                     s.copy(selectedIssueDetail = s.selectedIssueDetail?.copy(comments = updated, actionBusy = false))
                 }
                 onSnackbar("Comment posted on issue #$number")
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { s -> s.copy(selectedIssueDetail = s.selectedIssueDetail?.copy(actionBusy = false)) }
                 onSnackbar("Comment failed: ${e.message}")
             }
@@ -448,6 +550,7 @@ class GitHubHubController(
             _state.update { s -> s.copy(selectedIssueDetail = s.selectedIssueDetail?.copy(actionBusy = true)) }
             try {
                 val updated = extApi.updateIssueState(repo.owner.login, repo.name, number, newState)
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { s ->
                     s.copy(selectedIssueDetail = s.selectedIssueDetail?.copy(issue = updated, actionBusy = false))
                 }
@@ -455,6 +558,7 @@ class GitHubHubController(
                 refreshIssues()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { s -> s.copy(selectedIssueDetail = s.selectedIssueDetail?.copy(actionBusy = false)) }
                 onSnackbar("Update issue failed: ${e.message}")
             }
@@ -469,6 +573,7 @@ class GitHubHubController(
             _state.update { it.copy(loading = true, discussionsMessage = null) }
             try {
                 val list = extApi.listDiscussions(repo.owner.login, repo.name)
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update {
                     it.copy(
                         loading = false,
@@ -478,6 +583,7 @@ class GitHubHubController(
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update {
                     it.copy(
                         loading = false,
@@ -506,6 +612,7 @@ class GitHubHubController(
                     collabMsg = "Collaborators require push/admin access (${e.message})"
                     emptyList()
                 }
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update {
                     it.copy(
                         loading = false,
@@ -517,6 +624,7 @@ class GitHubHubController(
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { it.copy(loading = false) }
                 onSnackbar("Repo details error: ${e.message}")
             }
@@ -530,9 +638,11 @@ class GitHubHubController(
             _state.update { it.copy(actionBusy = true) }
             try {
                 extApi.setRepoStarred(repo.owner.login, repo.name, target)
-                _state.update { it.copy(isStarred = target) }
                 onSnackbar(if (target) "Starred ${repo.fullName}" else "Unstarred ${repo.fullName}")
-                refreshRepoDetailsAndTeam()
+                if (isStillCurrentRepo(repo)) {
+                    _state.update { it.copy(isStarred = target) }
+                    refreshRepoDetailsAndTeam()
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 onSnackbar("Star toggle failed: ${e.message}")
@@ -565,6 +675,7 @@ class GitHubHubController(
         val repo = currentRepo() ?: return
         scope.launch {
             val list = runCatching { extApi.listWorkflows(repo.owner.login, repo.name) }.getOrDefault(emptyList())
+            if (!isStillCurrentRepo(repo)) return@launch
             _state.update { it.copy(workflows = list) }
         }
     }
@@ -577,7 +688,7 @@ class GitHubHubController(
             try {
                 extApi.dispatchWorkflow(repo.owner.login, repo.name, workflowId, ref)
                 onSnackbar("Dispatched '$workflowName' on $ref")
-                onRefreshReleasesAndCi()
+                if (isStillCurrentRepo(repo)) onRefreshReleasesAndCi()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 onSnackbar("Dispatch failed: ${e.message}")
@@ -596,6 +707,7 @@ class GitHubHubController(
                 val artifacts = runCatching {
                     extApi.listRunArtifacts(repo.owner.login, repo.name, run.id)
                 }.getOrDefault(emptyList())
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update {
                     it.copy(
                         runInspector = WorkflowRunInspectorState(
@@ -608,6 +720,7 @@ class GitHubHubController(
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { s -> s.copy(runInspector = s.runInspector?.copy(loading = false)) }
                 onSnackbar("Run details failed: ${e.message}")
             }
@@ -625,10 +738,12 @@ class GitHubHubController(
             try {
                 extApi.rerunWorkflowRun(repo.owner.login, repo.name, runId)
                 onSnackbar("Triggered workflow re-run")
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { it.copy(runInspector = null) }
                 onRefreshReleasesAndCi()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { s -> s.copy(runInspector = s.runInspector?.copy(actionBusy = false)) }
                 onSnackbar("Re-run failed: ${e.message}")
             }
@@ -642,10 +757,12 @@ class GitHubHubController(
             try {
                 extApi.cancelWorkflowRun(repo.owner.login, repo.name, runId)
                 onSnackbar("Cancellation requested")
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { it.copy(runInspector = null) }
                 onRefreshReleasesAndCi()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                if (!isStillCurrentRepo(repo)) return@launch
                 _state.update { s -> s.copy(runInspector = s.runInspector?.copy(actionBusy = false)) }
                 onSnackbar("Cancel failed: ${e.message}")
             }
@@ -659,7 +776,7 @@ class GitHubHubController(
             try {
                 extApi.deleteRelease(repo.owner.login, repo.name, releaseId)
                 onSnackbar("Deleted GitHub Release $tagName")
-                onRefreshReleasesAndCi()
+                if (isStillCurrentRepo(repo)) onRefreshReleasesAndCi()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 onSnackbar("Delete release failed: ${e.message}")
@@ -684,14 +801,60 @@ class GitHubHubController(
     fun refreshNotifications() {
         val includeRead = _state.value.showAllNotifications
         scope.launch {
+            _state.update { it.copy(notificationsLoading = true, notificationsError = null) }
+            try {
+                val items = extApi.listNotifications(includeRead = includeRead, perPage = 40, page = 1)
+                _state.update {
+                    it.copy(
+                        notificationsLoading = false,
+                        notifications = items,
+                        notificationsPage = 1,
+                        hasMoreNotifications = items.size >= 40,
+                        notificationsError = null,
+                    )
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                val raw = e.message.orEmpty()
+                val friendly = if (raw.contains("403") || raw.contains("Resource not accessible", ignoreCase = true)) {
+                    "GitHub's Notifications API requires a Classic Personal Access Token with the 'notifications' scope. Fine-grained PATs currently return HTTP 403 for /notifications."
+                } else {
+                    "Notifications unavailable: $raw"
+                }
+                _state.update {
+                    it.copy(
+                        notificationsLoading = false,
+                        hasMoreNotifications = false,
+                        notificationsError = friendly,
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadMoreNotifications() {
+        val snap = _state.value
+        if (snap.notificationsLoading || !snap.hasMoreNotifications) return
+        val nextPage = snap.notificationsPage + 1
+        val includeRead = snap.showAllNotifications
+        scope.launch {
             _state.update { it.copy(notificationsLoading = true) }
             try {
-                val items = extApi.listNotifications(includeRead = includeRead)
-                _state.update { it.copy(notificationsLoading = false, notifications = items) }
+                val more = extApi.listNotifications(includeRead = includeRead, perPage = 40, page = nextPage)
+                _state.update { cur ->
+                    val existingIds = cur.notifications.mapTo(hashSetOf()) { it.id }
+                    val merged = cur.notifications + more.filter { it.id !in existingIds }
+                    cur.copy(
+                        notificationsLoading = false,
+                        notifications = merged,
+                        notificationsPage = nextPage,
+                        hasMoreNotifications = more.size >= 40,
+                    )
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 _state.update { it.copy(notificationsLoading = false) }
-                onSnackbar("Notifications unavailable: ${e.message}")
+                onSnackbar("Load more notifications error: ${e.message}")
             }
         }
     }

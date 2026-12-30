@@ -83,8 +83,9 @@ class GitHubExtendedApi(
         repo: String,
         state: String = "open",
         perPage: Int = 40,
+        page: Int = 1,
     ): List<GitHubPullRequestItem> = api.getJson(
-        "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/pulls?state=${api.enc(state)}&sort=updated&direction=desc&per_page=$perPage"
+        "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/pulls?state=${api.enc(state)}&sort=updated&direction=desc&per_page=$perPage&page=$page"
     )
 
     suspend fun getPullRequestFiles(
@@ -134,9 +135,10 @@ class GitHubExtendedApi(
         repo: String,
         state: String = "open",
         perPage: Int = 40,
+        page: Int = 1,
     ): List<GitHubIssueItem> {
         val raw: List<GitHubIssueItem> = api.getJson(
-            "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/issues?state=${api.enc(state)}&sort=updated&direction=desc&per_page=$perPage"
+            "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/issues?state=${api.enc(state)}&sort=updated&direction=desc&per_page=$perPage&page=$page"
         )
         return filterPureIssues(raw)
     }
@@ -265,8 +267,12 @@ class GitHubExtendedApi(
 
     // --- Notifications Inbox ---
 
-    suspend fun listNotifications(includeRead: Boolean = false): List<GitHubNotificationItem> =
-        api.getJson("$baseUrl/notifications?all=$includeRead&per_page=40")
+    suspend fun listNotifications(
+        includeRead: Boolean = false,
+        perPage: Int = 40,
+        page: Int = 1,
+    ): List<GitHubNotificationItem> =
+        api.getJson("$baseUrl/notifications?all=$includeRead&per_page=$perPage&page=$page")
 
     suspend fun markNotificationRead(threadId: String) {
         api.sendNoContent("PATCH", "$baseUrl/notifications/threads/${api.enc(threadId)}")

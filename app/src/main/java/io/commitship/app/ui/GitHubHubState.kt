@@ -53,10 +53,14 @@ data class GitHubHubState(
     // Pull Requests
     val prFilterState: String = "open",
     val pullRequests: List<GitHubPullRequestItem> = emptyList(),
+    val prPage: Int = 1,
+    val hasMorePrs: Boolean = false,
     val selectedPrDetail: PullRequestDetailState? = null,
     // Issues
     val issueFilterState: String = "open",
     val issues: List<GitHubIssueItem> = emptyList(),
+    val issuePage: Int = 1,
+    val hasMoreIssues: Boolean = false,
     val selectedIssueDetail: IssueDetailState? = null,
     // Discussions
     val discussions: List<DiscussionItem> = emptyList(),
@@ -80,6 +84,9 @@ data class GitHubHubState(
     val notificationsLoading: Boolean = false,
     val showAllNotifications: Boolean = false,
     val notifications: List<GitHubNotificationItem> = emptyList(),
+    val notificationsPage: Int = 1,
+    val hasMoreNotifications: Boolean = false,
+    val notificationsError: String? = null,
 ) {
     val unreadNotificationCount: Int get() = notifications.count { it.unread }
 }

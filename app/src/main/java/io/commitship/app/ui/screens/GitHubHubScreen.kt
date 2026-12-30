@@ -143,12 +143,14 @@ fun GitHubHubScreen(
                 onFilterChange = hub::setPrFilter,
                 onCreatePr = { showCreatePrDialog = true },
                 onSelectPr = hub::openPullRequestDetail,
+                onLoadMore = hub::loadMorePullRequests,
             )
             HubSection.ISSUES -> IssuesPane(
                 hubState = hubState,
                 onFilterChange = hub::setIssueFilter,
                 onCreateIssue = { showCreateIssueDialog = true },
                 onSelectIssue = hub::openIssueDetail,
+                onLoadMore = hub::loadMoreIssues,
             )
             HubSection.DISCUSSIONS -> DiscussionsPane(
                 hubState = hubState,
@@ -612,6 +614,7 @@ private fun PullRequestsPane(
     onFilterChange: (String) -> Unit,
     onCreatePr: () -> Unit,
     onSelectPr: (io.commitship.core.github.GitHubPullRequestItem) -> Unit,
+    onLoadMore: () -> Unit,
 ) {
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -670,6 +673,17 @@ private fun PullRequestsPane(
                 }
             }
         }
+        if (hubState.hasMorePrs) {
+            item {
+                OutlinedButton(
+                    onClick = onLoadMore,
+                    enabled = !hubState.loading,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (hubState.loading) "Loading..." else "Load more pull requests")
+                }
+            }
+        }
     }
 }
 
@@ -679,6 +693,7 @@ private fun IssuesPane(
     onFilterChange: (String) -> Unit,
     onCreateIssue: () -> Unit,
     onSelectIssue: (io.commitship.core.github.GitHubIssueItem) -> Unit,
+    onLoadMore: () -> Unit,
 ) {
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -744,6 +759,17 @@ private fun IssuesPane(
                             }
                         }
                     }
+                }
+            }
+        }
+        if (hubState.hasMoreIssues) {
+            item {
+                OutlinedButton(
+                    onClick = onLoadMore,
+                    enabled = !hubState.loading,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (hubState.loading) "Loading..." else "Load more issues")
                 }
             }
         }
@@ -1008,6 +1034,7 @@ private fun PullRequestDetailSheet(
     val pr = detail.pr
     var commentText by remember(pr.number) { mutableStateOf("") }
     var mergeMethod by remember(pr.number) { mutableStateOf("squash") }
+    var showMergeConfirm by remember(pr.number) { mutableStateOf(false) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         LazyColumn(
@@ -1058,7 +1085,7 @@ private fun PullRequestDetailSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Button(
-                            onClick = { onMerge(mergeMethod) },
+                            onClick = { showMergeConfirm = true },
                             enabled = !detail.actionBusy,
                         ) { Text("Merge ($mergeMethod)") }
                         FilledTonalButton(
@@ -1141,6 +1168,30 @@ private fun PullRequestDetailSheet(
                 Spacer(Modifier.height(24.dp))
             }
         }
+    }
+
+    if (showMergeConfirm) {
+        AlertDialog(
+            onDismissRequest = { showMergeConfirm = false },
+            title = { Text("Merge Pull Request #${pr.number}?") },
+            text = {
+                Text(
+                    "Merge '${pr.head.ref}' into '${pr.base.ref}' using $mergeMethod? This updates the remote branch immediately."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showMergeConfirm = false
+                        onMerge(mergeMethod)
+                    },
+                    enabled = !detail.actionBusy,
+                ) { Text("Confirm Merge") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMergeConfirm = false }) { Text("Cancel") }
+            },
+        )
     }
 }
 

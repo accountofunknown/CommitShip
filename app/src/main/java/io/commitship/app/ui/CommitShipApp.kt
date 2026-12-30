@@ -74,7 +74,10 @@ fun CommitShipApp(
 
     val openUrl: (String) -> Unit = { url ->
         runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            val uri = Uri.parse(url.trim())
+            if (uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()) {
+                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+            }
         }
     }
 
@@ -276,6 +279,7 @@ fun CommitShipApp(
             onToggleShowAll = viewModel.hub::setShowAllNotifications,
             onMarkRead = viewModel.hub::markNotificationRead,
             onMarkAllRead = viewModel.hub::markAllNotificationsRead,
+            onLoadMore = viewModel.hub::loadMoreNotifications,
             onOpenUrl = openUrl,
         )
     }

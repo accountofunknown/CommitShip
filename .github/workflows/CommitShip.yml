@@ -59,6 +59,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       signed: ${{ steps.keystore.outputs.signed }}
+      release_artifact_name: ${{ steps.pkg.outputs.release_artifact_name }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -117,14 +118,17 @@ jobs:
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
 
           if [ "${{ steps.keystore.outputs.signed }}" = "true" ] && [ -f "app/build/outputs/apk/release/app-release.apk" ]; then
-            RELEASE_APK="$RELEASE_DIR/CommitShip-v${VERSION_NAME}-build${{ github.run_number }}.apk"
+            RELEASE_NAME="CommitShip-v${VERSION_NAME}-build${{ github.run_number }}-release.apk"
+            RELEASE_APK="$RELEASE_DIR/$RELEASE_NAME"
             cp app/build/outputs/apk/release/app-release.apk "$RELEASE_APK"
-            (cd "$RELEASE_DIR" && zip -q "CommitShip-v${VERSION_NAME}-build${{ github.run_number }}.zip" "CommitShip-v${VERSION_NAME}-build${{ github.run_number }}.apk")
-            echo "release_dir=$RELEASE_DIR" >> "$GITHUB_OUTPUT"
+            echo "release_apk=$RELEASE_APK" >> "$GITHUB_OUTPUT"
+            echo "release_artifact_name=$RELEASE_NAME" >> "$GITHUB_OUTPUT"
           elif [ -f "app/build/outputs/apk/release/app-release-unsigned.apk" ]; then
-            RELEASE_APK="$RELEASE_DIR/CommitShip-v${VERSION_NAME}-build${{ github.run_number }}-unsigned.apk"
+            RELEASE_NAME="CommitShip-v${VERSION_NAME}-build${{ github.run_number }}-release-unsigned.apk"
+            RELEASE_APK="$RELEASE_DIR/$RELEASE_NAME"
             cp app/build/outputs/apk/release/app-release-unsigned.apk "$RELEASE_APK"
-            echo "release_dir=$RELEASE_DIR" >> "$GITHUB_OUTPUT"
+            echo "release_apk=$RELEASE_APK" >> "$GITHUB_OUTPUT"
+            echo "release_artifact_name=$RELEASE_NAME" >> "$GITHUB_OUTPUT"
           fi
 
           DEBUG_APK="$DEBUG_DIR/CommitShip-v${VERSION_NAME}-build${{ github.run_number }}-debug.apk"
@@ -132,17 +136,17 @@ jobs:
           echo "debug_apk=$DEBUG_APK" >> "$GITHUB_OUTPUT"
 
       - name: Upload Release APK artifact
-        if: steps.pkg.outputs.release_dir != ''
+        if: steps.pkg.outputs.release_apk != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: CommitShip-v${{ steps.pkg.outputs.version_name }}-build${{ github.run_number }}-release
-          path: ${{ steps.pkg.outputs.release_dir }}
+          path: ${{ steps.pkg.outputs.release_apk }}
+          archive: false
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: CommitShip-v${{ steps.pkg.outputs.version_name }}-build${{ github.run_number }}-debug
           path: ${{ steps.pkg.outputs.debug_apk }}
+          archive: false
 
       - name: Upload unit test reports
         if: always()
@@ -164,8 +168,7 @@ jobs:
       - name: Download signed release artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: '*-release'
-          merge-multiple: true
+          name: ${{ needs.build-and-test.outputs.release_artifact_name }}
           path: release-files
 
       - name: Publish GitHub Release on version tag

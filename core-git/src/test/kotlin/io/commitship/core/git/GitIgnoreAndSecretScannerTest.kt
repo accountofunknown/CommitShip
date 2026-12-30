@@ -142,11 +142,11 @@ class GitIgnoreAndSecretScannerTest {
 
     @Test
     fun `SecretContentScanner detects AI keys, DB URIs, binary keystores, and env files but allows env example`() {
-        val aiKey = StagedFile("ai.txt", "key=gsk_1234567890abcdefghijkl".toByteArray(), "s1")
-        val dbUri = StagedFile("db.txt", "url=postgresql://admin:supersecret@db.internal:5432/prod".toByteArray(), "s2")
-        val keystore = StagedFile("signing/release.p12", byteArrayOf(0, 1, 2, 3, 0, 4), "s3")
-        val envProd = StagedFile(".env.production", "PORT=8080".toByteArray(), "s4")
-        val envExample = StagedFile(".env.example", "PORT=8080".toByteArray(), "s5")
+        val aiKey = StagedFile("ai.txt", "key=gsk_1234567890abcdefghijkl".toByteArray(), "s1", executable = false)
+        val dbUri = StagedFile("db.txt", "url=postgresql://admin:supersecret@db.internal:5432/prod".toByteArray(), "s2", executable = false)
+        val keystore = StagedFile("signing/release.p12", byteArrayOf(0, 1, 2, 3, 0, 4), "s3", executable = false)
+        val envProd = StagedFile(".env.production", "PORT=8080".toByteArray(), "s4", executable = false)
+        val envExample = StagedFile(".env.example", "PORT=8080".toByteArray(), "s5", executable = false)
 
         assertEquals("AI Provider API Key", SecretContentScanner.scanFile(aiKey))
         assertEquals("Database / Broker URI with Credentials", SecretContentScanner.scanFile(dbUri))

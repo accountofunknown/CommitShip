@@ -87,6 +87,17 @@ internal fun GitBranchesCommitsPane(
 ) {
     val repo = uiState.selectedRepo ?: return
     val diffColors = LocalDiffColors.current
+    val clipboard = LocalClipboardManager.current
+    var commitFilter by remember { mutableStateOf("") }
+    val filteredCommits = remember(uiState.commits, commitFilter) {
+        val q = commitFilter.trim()
+        if (q.isEmpty()) uiState.commits
+        else uiState.commits.filter { c ->
+            c.sha.contains(q, ignoreCase = true) ||
+                c.commit.message.contains(q, ignoreCase = true) ||
+                (c.commit.author?.name?.contains(q, ignoreCase = true) == true)
+        }
+    }
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),

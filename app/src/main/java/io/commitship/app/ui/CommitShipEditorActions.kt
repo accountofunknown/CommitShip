@@ -381,7 +381,7 @@ fun CommitShipViewModel.renameEditorFile(oldPath: String, rawNewPath: String, cu
     val bytes = currentContent.toByteArray(Charsets.UTF_8)
     val rules = state.repoDefaults.executableRules
     val staged = ZipArchiveImporter.stageSingleFile(
-        relativePath = newPath,
+        repoPath = newPath,
         bytes = bytes,
         executableRules = rules,
         blockSensitiveFiles = false,
@@ -408,7 +408,7 @@ fun CommitShipViewModel.renameEditorFile(oldPath: String, rawNewPath: String, cu
 
         StagingStateReducer.recomputeDiff(
             current.copy(
-                stagingOrigin = if (current.stagingOrigin == StagingOrigin.NONE) StagingOrigin.SINGLE_FILES else current.stagingOrigin,
+                stagingOrigin = if (current.stagingOrigin == StagingOrigin.NONE) StagingOrigin.PARTIAL_FILES_OR_EDITOR else current.stagingOrigin,
                 stagedFiles = updatedStaged,
                 explicitDeletions = updatedDeletions,
                 openEditorTabs = updatedTabs,

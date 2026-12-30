@@ -148,6 +148,7 @@ fun EditorScreen(
             session = session,
             onSwitchTab = onOpenFile,
             onCloseTab = onCloseTab,
+            onRenameFile = { newPath, content -> onRenameFile(session.path, newPath, content) },
             onContentChanged = { content -> onEditorContentChanged(session.path, content) },
             onDiscardDraft = { onDiscardEditorDraft(session.path) },
             onSave = { content -> onSaveEditorContent(session.path, content) },

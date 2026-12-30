@@ -1033,9 +1033,10 @@ private fun PullRequestDetailSheet(
                     style = MonoCodeStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (!pr.body.isNullOrBlank()) {
+                val prBody = pr.body
+                if (!prBody.isNullOrBlank()) {
                     Spacer(Modifier.height(6.dp))
-                    Text(pr.body, style = MaterialTheme.typography.bodyMedium)
+                    Text(prBody, style = MaterialTheme.typography.bodyMedium)
                 }
             }
 
@@ -1179,9 +1180,10 @@ private fun IssueDetailSheet(
                     style = MonoCodeStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (!issue.body.isNullOrBlank()) {
+                val issueBody = issue.body
+                if (!issueBody.isNullOrBlank()) {
                     Spacer(Modifier.height(6.dp))
-                    Text(issue.body, style = MaterialTheme.typography.bodyMedium)
+                    Text(issueBody, style = MaterialTheme.typography.bodyMedium)
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(

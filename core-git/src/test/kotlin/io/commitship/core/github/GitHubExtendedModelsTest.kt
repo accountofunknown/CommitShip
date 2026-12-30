@@ -133,12 +133,12 @@ class GitHubExtendedModelsTest {
         assertTrue(labelsJson.contains("enhancement"))
     }
 
-    @Test(expected = IllegalArgumentException::class)
+    @Test(expected = SecurityException::class)
     fun `validateAllowedEndpoint rejects non-HTTPS scheme`() {
         GitHubApiClient.validateAllowedEndpoint("http", "api.github.com")
     }
 
-    @Test(expected = IllegalArgumentException::class)
+    @Test(expected = SecurityException::class)
     fun `validateAllowedEndpoint rejects non-GitHub redirect host`() {
         GitHubApiClient.validateAllowedEndpoint("https", "evil.example.com")
     }

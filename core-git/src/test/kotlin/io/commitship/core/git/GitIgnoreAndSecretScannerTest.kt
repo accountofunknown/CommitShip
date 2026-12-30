@@ -157,8 +157,8 @@ class GitIgnoreAndSecretScannerTest {
 
     @Test
     fun `SecretContentScanner detects GitHub user-to-server tokens and temporary AWS keys and ZipArchiveImporter allows env example`() {
-        val ghu = StagedFile("tok.kt", ("val t = "ghu_" + "B".repeat(36) + """).toByteArray(), "s6", executable = false)
-        val asia = StagedFile("aws.kt", "val k = "ASIAIOSFODNN7EXAMPLE"".toByteArray(), "s7", executable = false)
+        val ghu = StagedFile("tok.kt", ("val t = \"ghu_" + "B".repeat(36) + "\"").toByteArray(), "s6", executable = false)
+        val asia = StagedFile("aws.kt", "val k = \"ASIAIOSFODNN7EXAMPLE\"".toByteArray(), "s7", executable = false)
         assertEquals("GitHub Personal Access Token", SecretContentScanner.scanFile(ghu))
         assertEquals("AWS Access Key ID", SecretContentScanner.scanFile(asia))
         assertFalse(ZipArchiveImporter.isSensitiveOrBuildArtifact(".env.example"))

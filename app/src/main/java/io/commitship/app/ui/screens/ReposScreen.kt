@@ -248,11 +248,11 @@ private fun RepoCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 val ciDescription = when {
-                    latestCi == null -> "CI status unknown"
-                    latestCi.status != "completed" -> "CI running"
-                    latestCi.conclusion == "success" -> "CI passing"
-                    latestCi.conclusion == "failure" -> "CI failing"
-                    else -> "CI ${latestCi.conclusion ?: latestCi.status}"
+                    latestRun == null -> "CI status unknown"
+                    latestRun.status != "completed" -> "CI running"
+                    latestRun.conclusion == "success" -> "CI passing"
+                    latestRun.conclusion == "failure" -> "CI failing"
+                    else -> "CI ${latestRun.conclusion ?: latestRun.status}"
                 }
                 Box(
                     modifier = Modifier

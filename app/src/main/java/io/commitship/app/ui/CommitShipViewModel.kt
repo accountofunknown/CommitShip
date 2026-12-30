@@ -9,6 +9,8 @@ import io.commitship.app.data.StagingDraftStore
 import io.commitship.app.data.ThemePreference
 import io.commitship.app.security.SecureTokenStore
 import io.commitship.core.git.ChangeType
+import io.commitship.core.git.SecretContentScanner
+import io.commitship.core.git.StaleEditDetector
 import io.commitship.core.git.SyncMode
 import io.commitship.core.github.AtomicCommitOrchestrator
 import io.commitship.core.github.AtomicCommitOutcome

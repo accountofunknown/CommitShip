@@ -107,4 +107,29 @@ class GitHubExtendedModelsTest {
             GitBlobResponse(sha = "trunc", size = 42, content = "", encoding = "base64")
         )
     }
+
+    @Test
+    fun `CodeSearchResponse deserializes GitHub code search payload`() {
+        val payload = """
+            {
+              "total_count": 2,
+              "incomplete_results": false,
+              "items": [
+                {"name": "EditorScreen.kt", "path": "app/src/main/java/EditorScreen.kt", "sha": "abc123", "html_url": "https://github.com/a/b/blob/main/EditorScreen.kt"}
+              ]
+            }
+        """.trimIndent()
+        val parsed = json.decodeFromString(CodeSearchResponse.serializer(), payload)
+        assertEquals(2, parsed.totalCount)
+        assertEquals(1, parsed.items.size)
+        assertEquals("app/src/main/java/EditorScreen.kt", parsed.items[0].path)
+    }
+
+    @Test
+    fun `UpdateRepoRequest and AddLabelsRequest serialize cleanly`() {
+        val updateJson = json.encodeToString(UpdateRepoRequest.serializer(), UpdateRepoRequest(description = "Android Git client", homepage = "https://example.com"))
+        assertTrue(updateJson.contains("Android Git client"))
+        val labelsJson = json.encodeToString(AddLabelsRequest.serializer(), AddLabelsRequest(listOf("bug", "enhancement")))
+        assertTrue(labelsJson.contains("enhancement"))
+    }
 }

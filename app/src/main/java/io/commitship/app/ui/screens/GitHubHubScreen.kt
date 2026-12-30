@@ -74,6 +74,7 @@ fun GitHubHubScreen(
     hubState: GitHubHubState,
     hub: GitHubHubController,
     onSelectBranch: (String) -> Unit,
+    onOpenFileInEditor: (String) -> Unit = {},
     onOpenUrl: (String) -> Unit,
 ) {
     val repo = uiState.selectedRepo
@@ -156,11 +157,18 @@ fun GitHubHubScreen(
                 hubState = hubState,
                 onOpenUrl = onOpenUrl,
             )
+            HubSection.CODE_SEARCH -> CodeSearchPane(
+                hubState = hubState,
+                onSearch = hub::searchCode,
+                onOpenFileInEditor = onOpenFileInEditor,
+                onOpenUrl = onOpenUrl,
+            )
             HubSection.REPO_TEAM -> RepoTeamPane(
                 uiState = uiState,
                 hubState = hubState,
                 onToggleStar = hub::toggleStar,
                 onFork = hub::forkCurrentRepo,
+                onUpdateRepoInfo = hub::updateRepoMetadata,
                 onOpenUrl = onOpenUrl,
             )
         }
@@ -430,11 +438,14 @@ fun GitHubHubScreen(
     hubState.selectedPrDetail?.let { prDetail ->
         PullRequestDetailSheet(
             detail = prDetail,
+            repoLabels = hubState.repoLabels,
             onDismiss = hub::closePullRequestDetail,
             onComment = { hub.commentOnPullRequest(prDetail.pr.number, it) },
             onReview = { event, body -> hub.submitPullRequestReview(prDetail.pr.number, event, body) },
             onMerge = { method -> hub.mergePullRequest(prDetail.pr.number, method, null) },
             onChangeState = { newState -> hub.updatePullRequestState(prDetail.pr.number, newState) },
+            onAddLabel = { label -> hub.addLabel(prDetail.pr.number, label, isPr = true) },
+            onRemoveLabel = { label -> hub.removeLabel(prDetail.pr.number, label, isPr = true) },
             onOpenUrl = onOpenUrl,
         )
     }
@@ -442,9 +453,12 @@ fun GitHubHubScreen(
     hubState.selectedIssueDetail?.let { issueDetail ->
         IssueDetailSheet(
             detail = issueDetail,
+            repoLabels = hubState.repoLabels,
             onDismiss = hub::closeIssueDetail,
             onComment = { hub.commentOnIssue(issueDetail.issue.number, it) },
             onChangeState = { newState -> hub.updateIssueState(issueDetail.issue.number, newState) },
+            onAddLabel = { label -> hub.addLabel(issueDetail.issue.number, label, isPr = false) },
+            onRemoveLabel = { label -> hub.removeLabel(issueDetail.issue.number, label, isPr = false) },
             onOpenUrl = onOpenUrl,
         )
     }

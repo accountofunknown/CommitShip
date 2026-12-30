@@ -24,7 +24,14 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CallMerge
 import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import io.commitship.core.github.GitHubLabel
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -76,6 +83,7 @@ internal fun CommitDetailSheet(
     onOpenUrl: (String) -> Unit,
 ) {
     val diffColors = LocalDiffColors.current
+    val clipboard = LocalClipboardManager.current
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -136,11 +144,14 @@ internal fun CommitDetailSheet(
 @Composable
 internal fun PullRequestDetailSheet(
     detail: PullRequestDetailState,
+    repoLabels: List<GitHubLabel> = emptyList(),
     onDismiss: () -> Unit,
     onComment: (String) -> Unit,
     onReview: (event: String, body: String) -> Unit,
     onMerge: (method: String) -> Unit,
     onChangeState: (String) -> Unit,
+    onAddLabel: (String) -> Unit = {},
+    onRemoveLabel: (String) -> Unit = {},
     onOpenUrl: (String) -> Unit,
 ) {
     val pr = detail.pr
@@ -172,6 +183,8 @@ internal fun PullRequestDetailSheet(
                     style = MonoCodeStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Spacer(Modifier.height(6.dp))
+                EditableLabelsRow(currentLabels = pr.labels, availableLabels = repoLabels, onAdd = onAddLabel, onRemove = onRemoveLabel)
                 val prBody = pr.body
                 if (!prBody.isNullOrBlank()) {
                     Spacer(Modifier.height(6.dp))
@@ -311,9 +324,12 @@ internal fun PullRequestDetailSheet(
 @Composable
 internal fun IssueDetailSheet(
     detail: IssueDetailState,
+    repoLabels: List<GitHubLabel> = emptyList(),
     onDismiss: () -> Unit,
     onComment: (String) -> Unit,
     onChangeState: (String) -> Unit,
+    onAddLabel: (String) -> Unit = {},
+    onRemoveLabel: (String) -> Unit = {},
     onOpenUrl: (String) -> Unit,
 ) {
     val issue = detail.issue
@@ -343,6 +359,8 @@ internal fun IssueDetailSheet(
                     style = MonoCodeStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Spacer(Modifier.height(6.dp))
+                EditableLabelsRow(currentLabels = issue.labels, availableLabels = repoLabels, onAdd = onAddLabel, onRemove = onRemoveLabel)
                 val issueBody = issue.body
                 if (!issueBody.isNullOrBlank()) {
                     Spacer(Modifier.height(6.dp))
@@ -397,6 +415,53 @@ internal fun IssueDetailSheet(
                     enabled = commentText.isNotBlank() && !detail.actionBusy,
                 ) { Text("Post Comment") }
                 Spacer(Modifier.height(24.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditableLabelsRow(
+    currentLabels: List<GitHubLabel>,
+    availableLabels: List<GitHubLabel>,
+    onAdd: (String) -> Unit,
+    onRemove: (String) -> Unit,
+) {
+    var showPicker by remember { mutableStateOf(false) }
+    val currentNames = remember(currentLabels) { currentLabels.map { it.name }.toSet() }
+    val addable = remember(availableLabels, currentNames) {
+        availableLabels.filter { it.name !in currentNames }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        currentLabels.forEach { label ->
+            AssistChip(
+                onClick = { onRemove(label.name) },
+                label = { Text(label.name) },
+                trailingIcon = { Icon(Icons.Default.Close, contentDescription = "Remove ${label.name}", modifier = Modifier.size(14.dp)) },
+            )
+        }
+        Box {
+            AssistChip(
+                onClick = { showPicker = true },
+                enabled = addable.isNotEmpty(),
+                label = { Text("+ Label") },
+            )
+            DropdownMenu(expanded = showPicker, onDismissRequest = { showPicker = false }) {
+                addable.forEach { label ->
+                    DropdownMenuItem(
+                        text = { Text(label.name) },
+                        onClick = {
+                            showPicker = false
+                            onAdd(label.name)
+                        },
+                    )
+                }
             }
         }
     }

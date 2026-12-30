@@ -1,6 +1,8 @@
 package io.commitship.app.ui
 
+import io.commitship.core.github.CodeSearchItem
 import io.commitship.core.github.CommitDetailResponse
+import io.commitship.core.github.GitHubLabel
 import io.commitship.core.github.CommitFileChange
 import io.commitship.core.github.CompareCommitsResponse
 import io.commitship.core.github.DiscussionItem
@@ -20,6 +22,7 @@ enum class HubSection(val label: String) {
     PULL_REQUESTS("PRs"),
     ISSUES("Issues"),
     DISCUSSIONS("Discussions"),
+    CODE_SEARCH("Search"),
     REPO_TEAM("Repo"),
 }
 
@@ -65,6 +68,13 @@ data class GitHubHubState(
     // Discussions
     val discussions: List<DiscussionItem> = emptyList(),
     val discussionsMessage: String? = null,
+    // Repository Labels & Code Search (v2.1.0)
+    val repoLabels: List<GitHubLabel> = emptyList(),
+    val codeSearchQuery: String = "",
+    val codeSearchResults: List<CodeSearchItem> = emptyList(),
+    val codeSearchTotal: Int = 0,
+    val codeSearchLoading: Boolean = false,
+    val codeSearchError: String? = null,
     // Repo Details & Collaborators
     val repoDetail: GitHubRepoDetail? = null,
     val isStarred: Boolean = false,

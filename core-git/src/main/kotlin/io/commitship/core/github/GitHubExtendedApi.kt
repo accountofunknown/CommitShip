@@ -282,6 +282,54 @@ class GitHubExtendedApi(
         api.sendNoContent("PUT", "$baseUrl/notifications", """{"read":true}""")
     }
 
+
+    // --- Repository Settings, Labels & Code Search (v2.1.0) ---
+
+    suspend fun updateRepository(
+        owner: String,
+        repo: String,
+        request: UpdateRepoRequest,
+    ): GitHubRepoDetail =
+        api.patchJson("$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}", request)
+
+    suspend fun listRepoLabels(owner: String, repo: String): List<GitHubLabel> =
+        api.getJson("$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/labels?per_page=100")
+
+    suspend fun addLabels(
+        owner: String,
+        repo: String,
+        issueNumber: Int,
+        labels: List<String>,
+    ): List<GitHubLabel> =
+        api.postJson(
+            "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/issues/$issueNumber/labels",
+            AddLabelsRequest(labels = labels),
+        )
+
+    suspend fun removeLabel(
+        owner: String,
+        repo: String,
+        issueNumber: Int,
+        labelName: String,
+    ) {
+        api.sendNoContent(
+            method = "DELETE",
+            url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/issues/$issueNumber/labels/${api.enc(labelName)}",
+        )
+    }
+
+    suspend fun searchRepositoryCode(
+        owner: String,
+        repo: String,
+        query: String,
+        perPage: Int = 25,
+    ): CodeSearchResponse {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return CodeSearchResponse()
+        val fullQuery = "$trimmed repo:$owner/$repo"
+        return api.getJson("$baseUrl/search/code?q=${api.enc(fullQuery)}&per_page=$perPage")
+    }
+
     companion object {
         fun validateBranchDeletionAllowed(branch: String, defaultBranch: String) {
             require(branch.isNotBlank()) { "Branch name cannot be blank" }

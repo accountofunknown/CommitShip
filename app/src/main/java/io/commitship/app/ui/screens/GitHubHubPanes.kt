@@ -27,7 +27,12 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -198,8 +203,17 @@ internal fun GitBranchesCommitsPane(
         item {
             Spacer(Modifier.height(4.dp))
             Text("Recent Commits on ${uiState.selectedBranch} (tap to inspect)", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(
+                value = commitFilter,
+                onValueChange = { commitFilter = it },
+                label = { Text("Filter commits by message, author, or SHA") },
+                singleLine = true,
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
-        items(uiState.commits, key = { it.sha }) { commit ->
+        items(filteredCommits, key = { it.sha }) { commit ->
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                 modifier = Modifier
@@ -215,11 +229,28 @@ internal fun GitBranchesCommitsPane(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "${commit.sha.take(7)} · ${commit.commit.author?.name ?: "unknown"}",
-                        style = MonoCodeStyle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "${commit.sha.take(7)} · ${commit.commit.author?.name ?: "unknown"}",
+                            style = MonoCodeStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = { clipboard.setText(AnnotatedString(commit.sha)) },
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.ContentCopy,
+                                contentDescription = "Copy full SHA",
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -470,10 +501,12 @@ internal fun RepoTeamPane(
     hubState: GitHubHubState,
     onToggleStar: () -> Unit,
     onFork: () -> Unit,
+    onUpdateRepoInfo: (description: String, homepage: String) -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
     val detail = hubState.repoDetail
     val repo = uiState.selectedRepo ?: return
+    var showEditRepoDialog by remember { mutableStateOf(false) }
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -527,6 +560,14 @@ internal fun RepoTeamPane(
                         OutlinedButton(onClick = onFork, enabled = !hubState.actionBusy) {
                             Text("Fork")
                         }
+                        OutlinedButton(
+                            onClick = { showEditRepoDialog = true },
+                            enabled = !hubState.actionBusy,
+                        ) {
+                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Edit Info")
+                        }
                         val url = detail?.htmlUrl?.ifBlank { repo.htmlUrl } ?: repo.htmlUrl
                         if (url.isNotBlank()) {
                             OutlinedButton(onClick = { onOpenUrl(url) }) {
@@ -572,5 +613,127 @@ internal fun RepoTeamPane(
             }
         }
     }
+
+    if (showEditRepoDialog) {
+        var description by remember(detail, repo) { mutableStateOf(detail?.description ?: repo.description.orEmpty()) }
+        var homepage by remember(detail) { mutableStateOf(detail?.homepage.orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { showEditRepoDialog = false },
+            title = { Text("Edit Repository Info") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = description,
+                        onValueChange = { description = it },
+                        label = { Text("Description") },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = homepage,
+                        onValueChange = { homepage = it },
+                        label = { Text("Homepage URL (https://...)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdateRepoInfo(description, homepage)
+                        showEditRepoDialog = false
+                    },
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditRepoDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
 }
 
+@Composable
+internal fun CodeSearchPane(
+    hubState: GitHubHubState,
+    onSearch: (String) -> Unit,
+    onOpenFileInEditor: (String) -> Unit,
+    onOpenUrl: (String) -> Unit,
+) {
+    var query by remember(hubState.codeSearchQuery) { mutableStateOf(hubState.codeSearchQuery) }
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("Search code in repository") },
+                    singleLine = true,
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    modifier = Modifier.weight(1f),
+                )
+                FilledTonalButton(
+                    onClick = { onSearch(query) },
+                    enabled = query.isNotBlank() && !hubState.codeSearchLoading,
+                ) {
+                    Text("Find")
+                }
+            }
+        }
+        if (hubState.codeSearchLoading) {
+            item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+        }
+        hubState.codeSearchError?.let { err ->
+            item {
+                Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+        }
+        if (!hubState.codeSearchLoading && hubState.codeSearchQuery.isNotBlank() && hubState.codeSearchResults.isEmpty() && hubState.codeSearchError == null) {
+            item {
+                Text("No matching files found.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (hubState.codeSearchResults.isNotEmpty()) {
+            item {
+                Text(
+                    "Showing ${hubState.codeSearchResults.size} of ${hubState.codeSearchTotal} match(es) — tap to open in Editor",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            items(hubState.codeSearchResults, key = { "${it.path}:${it.sha}" }) { item ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenFileInEditor(item.path) },
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(item.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(item.path, style = MonoCodeStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (item.htmlUrl.isNotBlank()) {
+                            IconButton(onClick = { onOpenUrl(item.htmlUrl) }) {
+                                Icon(Icons.Default.OpenInNew, contentDescription = "Open on GitHub", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

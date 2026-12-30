@@ -74,4 +74,45 @@ class EditorTextActionsTest {
         val html = EditorTextActions.suggestCompletions("htm", 3, "index.html")
         assertTrue(html.any { it.trigger == "html" })
     }
+
+    @Test
+    fun `findMatchRanges and replaceAllMatches support case sensitivity and regex safely`() {
+        val sample = "Foo foo FOO bar123 bar456"
+        assertEquals(3, EditorTextActions.findMatchRanges(sample, "foo", ignoreCase = true).size)
+        assertEquals(1, EditorTextActions.findMatchRanges(sample, "foo", ignoreCase = false).size)
+        assertEquals(2, EditorTextActions.findMatchRanges(sample, "bar\\d+", useRegex = true).size)
+        assertEquals(0, EditorTextActions.findMatchRanges(sample, "[unclosed", useRegex = true).size)
+        assertFalse(EditorTextActions.isValidRegex("[unclosed"))
+        assertTrue(EditorTextActions.isValidRegex("bar\\d+"))
+
+        val replaced = EditorTextActions.replaceAllMatches(sample, "bar\\d+", "X", useRegex = true)
+        assertEquals("Foo foo FOO X X", replaced)
+    }
+
+    @Test
+    fun `moveLineUp and moveLineDown swap adjacent lines and keep cursor aligned`() {
+        val text = "first\nsecond\nthird"
+        val movedUp = EditorTextActions.moveLineUp(text, 8) // inside "second"
+        assertEquals("second\nfirst\nthird", movedUp.text)
+
+        val movedDown = EditorTextActions.moveLineDown(text, 8) // inside "second"
+        assertEquals("first\nthird\nsecond", movedDown.text)
+    }
+
+    @Test
+    fun `deleteLine removes current line cleanly`() {
+        val text = "alpha\nbeta\ngamma"
+        val result = EditorTextActions.deleteLine(text, 7) // inside "beta"
+        assertEquals("alpha\ngamma", result.text)
+    }
+
+    @Test
+    fun `sortLines sorts full file or selected range case-insensitively`() {
+        val text = "zebra\nApple\nmango"
+        assertEquals("Apple\nmango\nzebra", EditorTextActions.sortLines(text, 0, 0).text)
+
+        val partial = "keep\nzebra\nApple\nend"
+        val sortedPartial = EditorTextActions.sortLines(partial, 5, 16) // lines 2..3 (zebra, Apple)
+        assertEquals("keep\nApple\nzebra\nend", sortedPartial.text)
+    }
 }

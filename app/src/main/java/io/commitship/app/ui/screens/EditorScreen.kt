@@ -120,6 +120,7 @@ fun EditorScreen(
     onOpenFile: (String) -> Unit,
     onCreateNewFile: (String, String) -> Unit,
     onDeleteFile: (String) -> Unit,
+    onRenameFile: (oldPath: String, newPath: String, currentContent: String) -> Unit = { _, _, _ -> },
     onEditorContentChanged: (path: String, content: String) -> Unit,
     onDiscardEditorDraft: (path: String) -> Unit,
     onSaveEditorContent: (path: String, content: String) -> Unit,
@@ -172,6 +173,7 @@ private fun CodeEditorWorkspace(
     session: EditorSessionState,
     onSwitchTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
+    onRenameFile: (newPath: String, currentContent: String) -> Unit,
     onContentChanged: (String) -> Unit,
     onDiscardDraft: () -> Unit,
     onSave: (String) -> Unit,
@@ -213,6 +215,10 @@ private fun CodeEditorWorkspace(
     var showMoreMenu by remember { mutableStateOf(false) }
     var showThemeMenu by remember { mutableStateOf(false) }
     var showJumpDialog by remember { mutableStateOf(false) }
+    var matchCase by remember { mutableStateOf(false) }
+    var useRegex by remember { mutableStateOf(false) }
+    var showQuickOpenDialog by remember { mutableStateOf(false) }
+    var showRenameDialog by remember { mutableStateOf(false) }
 
     val isDirty = textFieldValue.text != session.originalContent
     val ext = session.path.substringAfterLast('.', "").lowercase()
@@ -439,6 +445,54 @@ private fun CodeEditorWorkspace(
                             },
                         )
                         DropdownMenuItem(
+                            text = { Text("Move Line Up") },
+                            onClick = {
+                                showMoreMenu = false
+                                applyTextResult(EditorTextActions.moveLineUp(textFieldValue.text, textFieldValue.selection.start))
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Move Line Down") },
+                            onClick = {
+                                showMoreMenu = false
+                                applyTextResult(EditorTextActions.moveLineDown(textFieldValue.text, textFieldValue.selection.start))
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Delete Line") },
+                            onClick = {
+                                showMoreMenu = false
+                                applyTextResult(EditorTextActions.deleteLine(textFieldValue.text, textFieldValue.selection.start))
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Sort Lines") },
+                            onClick = {
+                                showMoreMenu = false
+                                applyTextResult(
+                                    EditorTextActions.sortLines(
+                                        textFieldValue.text,
+                                        textFieldValue.selection.start,
+                                        textFieldValue.selection.end,
+                                    )
+                                )
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Quick Open File...") },
+                            onClick = {
+                                showMoreMenu = false
+                                showQuickOpenDialog = true
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Rename / Move File...") },
+                            onClick = {
+                                showMoreMenu = false
+                                showRenameDialog = true
+                            },
+                        )
+                        DropdownMenuItem(
                             text = { Text("Jump to Line...") },
                             onClick = {
                                 showMoreMenu = false
@@ -501,8 +555,14 @@ private fun CodeEditorWorkspace(
 
         // Find & Replace collapsible bar with Prev/Next match navigation
         if (showFindBar) {
-            val matchRanges = remember(textFieldValue.text, findQuery) {
-                EditorTextActions.findMatchRanges(textFieldValue.text, findQuery)
+            val regexInvalid = useRegex && !EditorTextActions.isValidRegex(findQuery)
+            val matchRanges = remember(textFieldValue.text, findQuery, matchCase, useRegex) {
+                EditorTextActions.findMatchRanges(
+                    text = textFieldValue.text,
+                    query = findQuery,
+                    ignoreCase = !matchCase,
+                    useRegex = useRegex,
+                )
             }
             Surface(tonalElevation = 1.dp) {
                 Column(
@@ -521,7 +581,7 @@ private fun CodeEditorWorkspace(
                                 findQuery = it
                                 currentMatchIndex = 0
                             },
-                            label = { Text("Find (${matchRanges.size})") },
+                            label = { Text(if (regexInvalid) "Invalid regex" else "Find (${matchRanges.size})") },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
                         )
@@ -540,6 +600,16 @@ private fun CodeEditorWorkspace(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        FilterChip(
+                            selected = matchCase,
+                            onClick = { matchCase = !matchCase; currentMatchIndex = 0 },
+                            label = { Text("Aa") },
+                        )
+                        FilterChip(
+                            selected = useRegex,
+                            onClick = { useRegex = !useRegex; currentMatchIndex = 0 },
+                            label = { Text(".*") },
+                        )
                         OutlinedButton(
                             onClick = { fontSizeSp = (fontSizeSp - 1).coerceAtLeast(10) },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
@@ -570,8 +640,8 @@ private fun CodeEditorWorkspace(
                         ) { Text("Next") }
                         TextButton(
                             onClick = {
-                                if (findQuery.isNotEmpty() && textFieldValue.text.contains(findQuery, ignoreCase = true)) {
-                                    val r = matchRanges.getOrNull(currentMatchIndex) ?: matchRanges.first()
+                                val r = matchRanges.getOrNull(currentMatchIndex) ?: matchRanges.firstOrNull()
+                                if (findQuery.isNotEmpty() && r != null) {
                                     val replaced = textFieldValue.text.substring(0, r.first) + replaceQuery + textFieldValue.text.substring(r.last + 1)
                                     pushEdit(TextFieldValue(replaced, TextRange(r.first + replaceQuery.length)))
                                 }
@@ -580,8 +650,14 @@ private fun CodeEditorWorkspace(
                         ) { Text("Replace") }
                         FilledTonalButton(
                             onClick = {
-                                if (findQuery.isNotEmpty()) {
-                                    val replaced = textFieldValue.text.replace(findQuery, replaceQuery, ignoreCase = true)
+                                if (findQuery.isNotEmpty() && !regexInvalid) {
+                                    val replaced = EditorTextActions.replaceAllMatches(
+                                        text = textFieldValue.text,
+                                        query = findQuery,
+                                        replacement = replaceQuery,
+                                        ignoreCase = !matchCase,
+                                        useRegex = useRegex,
+                                    )
                                     pushEdit(TextFieldValue(replaced, TextRange(replaced.length)))
                                 }
                             },
@@ -824,6 +900,86 @@ private fun CodeEditorWorkspace(
                         Text("Cancel")
                     }
                 }
+            },
+        )
+    }
+
+    if (showQuickOpenDialog) {
+        var quickQuery by remember { mutableStateOf("") }
+        val allPaths = remember(uiState.remoteTree, uiState.stagedFiles) {
+            (uiState.remoteTree.filter { it.type == "blob" }.map { it.path } + uiState.stagedFiles.keys)
+                .distinct()
+                .sorted()
+        }
+        val filteredPaths = remember(allPaths, quickQuery) {
+            val q = quickQuery.trim()
+            if (q.isEmpty()) allPaths.take(40)
+            else allPaths.filter { it.contains(q, ignoreCase = true) }.take(40)
+        }
+        AlertDialog(
+            onDismissRequest = { showQuickOpenDialog = false },
+            title = { Text("Quick Open File") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = quickQuery,
+                        onValueChange = { quickQuery = it },
+                        label = { Text("Filter by path or filename") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    LazyColumn(modifier = Modifier.heightIn(max = 260.dp)) {
+                        items(filteredPaths, key = { it }) { path ->
+                            TextButton(
+                                onClick = {
+                                    showQuickOpenDialog = false
+                                    onSwitchTab(path)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = path,
+                                    style = MonoCodeStyle,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showQuickOpenDialog = false }) { Text("Close") }
+            },
+        )
+    }
+
+    if (showRenameDialog) {
+        var destPath by remember(session.path) { mutableStateOf(session.path) }
+        AlertDialog(
+            onDismissRequest = { showRenameDialog = false },
+            title = { Text("Rename / Move File") },
+            text = {
+                OutlinedTextField(
+                    value = destPath,
+                    onValueChange = { destPath = it },
+                    label = { Text("New relative path") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showRenameDialog = false
+                        onRenameFile(destPath, textFieldValue.text)
+                    },
+                    enabled = destPath.isNotBlank() && destPath.trim() != session.path,
+                ) { Text("Rename") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRenameDialog = false }) { Text("Cancel") }
             },
         )
     }

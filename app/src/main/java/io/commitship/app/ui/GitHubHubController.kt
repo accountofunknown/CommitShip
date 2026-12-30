@@ -1,6 +1,7 @@
 package io.commitship.app.ui
 
 import io.commitship.core.github.CreateRepoRequest
+import io.commitship.core.github.UpdateRepoRequest
 import io.commitship.core.github.GitHubApiClient
 import io.commitship.core.github.GitHubExtendedApi
 import io.commitship.core.github.GitHubIssueItem
@@ -65,6 +66,7 @@ class GitHubHubController(
             HubSection.PULL_REQUESTS -> refreshPullRequests()
             HubSection.ISSUES -> refreshIssues()
             HubSection.DISCUSSIONS -> refreshDiscussions()
+            HubSection.CODE_SEARCH -> Unit
             HubSection.REPO_TEAM -> refreshRepoDetailsAndTeam()
         }
     }
@@ -291,6 +293,7 @@ class GitHubHubController(
 
     fun openPullRequestDetail(pr: GitHubPullRequestItem) {
         val repo = currentRepo() ?: return
+        loadRepoLabelsIfNeeded()
         _state.update { it.copy(selectedPrDetail = PullRequestDetailState(pr = pr, loading = true)) }
         scope.launch {
             try {
@@ -494,6 +497,7 @@ class GitHubHubController(
 
     fun openIssueDetail(issue: GitHubIssueItem) {
         val repo = currentRepo() ?: return
+        loadRepoLabelsIfNeeded()
         _state.update { it.copy(selectedIssueDetail = IssueDetailState(issue = issue, loading = true)) }
         scope.launch {
             try {
@@ -888,6 +892,160 @@ class GitHubHubController(
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 onSnackbar("Mark all read failed: ${e.message}")
+            }
+        }
+    }
+
+    // --- Repository Code Search, Labels & Settings Update (v2.1.0) ---
+
+    fun searchCode(query: String) {
+        val repo = currentRepo() ?: return
+        val trimmed = query.trim()
+        _state.update {
+            it.copy(
+                codeSearchQuery = query,
+                codeSearchLoading = trimmed.isNotEmpty(),
+                codeSearchError = null,
+                codeSearchResults = if (trimmed.isEmpty()) emptyList() else it.codeSearchResults,
+                codeSearchTotal = if (trimmed.isEmpty()) 0 else it.codeSearchTotal,
+            )
+        }
+        if (trimmed.isEmpty()) return
+        scope.launch {
+            try {
+                val res = extApi.searchRepositoryCode(repo.owner.login, repo.name, trimmed)
+                if (!isStillCurrentRepo(repo)) return@launch
+                _state.update {
+                    it.copy(
+                        codeSearchLoading = false,
+                        codeSearchResults = res.items,
+                        codeSearchTotal = res.totalCount,
+                        codeSearchError = null,
+                    )
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (!isStillCurrentRepo(repo)) return@launch
+                _state.update {
+                    it.copy(
+                        codeSearchLoading = false,
+                        codeSearchError = "Code search failed: ${e.message}",
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadRepoLabelsIfNeeded() {
+        val repo = currentRepo() ?: return
+        if (_state.value.repoLabels.isNotEmpty()) return
+        scope.launch {
+            try {
+                val labels = extApi.listRepoLabels(repo.owner.login, repo.name)
+                if (!isStillCurrentRepo(repo)) return@launch
+                _state.update { it.copy(repoLabels = labels) }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+            }
+        }
+    }
+
+    fun addLabel(issueNumber: Int, labelName: String, isPr: Boolean) {
+        val repo = currentRepo() ?: return
+        val clean = labelName.trim()
+        if (clean.isEmpty()) return
+        scope.launch {
+            try {
+                val updatedLabels = extApi.addLabels(repo.owner.login, repo.name, issueNumber, listOf(clean))
+                if (!isStillCurrentRepo(repo)) return@launch
+                _state.update { s ->
+                    if (isPr) {
+                        val cur = s.selectedPrDetail
+                        val updatedPr = if (cur?.pr?.number == issueNumber) cur.copy(pr = cur.pr.copy(labels = updatedLabels)) else cur
+                        s.copy(
+                            selectedPrDetail = updatedPr,
+                            pullRequests = s.pullRequests.map { if (it.number == issueNumber) it.copy(labels = updatedLabels) else it },
+                        )
+                    } else {
+                        val cur = s.selectedIssueDetail
+                        val updatedIssue = if (cur?.issue?.number == issueNumber) cur.copy(issue = cur.issue.copy(labels = updatedLabels)) else cur
+                        s.copy(
+                            selectedIssueDetail = updatedIssue,
+                            issues = s.issues.map { if (it.number == issueNumber) it.copy(labels = updatedLabels) else it },
+                        )
+                    }
+                }
+                onSnackbar("Added label '$clean' to #$issueNumber")
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (!isStillCurrentRepo(repo)) return@launch
+                onSnackbar("Add label failed: ${e.message}")
+            }
+        }
+    }
+
+    fun removeLabel(issueNumber: Int, labelName: String, isPr: Boolean) {
+        val repo = currentRepo() ?: return
+        scope.launch {
+            try {
+                extApi.removeLabel(repo.owner.login, repo.name, issueNumber, labelName)
+                if (!isStillCurrentRepo(repo)) return@launch
+                _state.update { s ->
+                    if (isPr) {
+                        val cur = s.selectedPrDetail
+                        val updatedPr = if (cur?.pr?.number == issueNumber) {
+                            cur.copy(pr = cur.pr.copy(labels = cur.pr.labels.filterNot { it.name == labelName }))
+                        } else cur
+                        s.copy(
+                            selectedPrDetail = updatedPr,
+                            pullRequests = s.pullRequests.map {
+                                if (it.number == issueNumber) it.copy(labels = it.labels.filterNot { l -> l.name == labelName }) else it
+                            },
+                        )
+                    } else {
+                        val cur = s.selectedIssueDetail
+                        val updatedIssue = if (cur?.issue?.number == issueNumber) {
+                            cur.copy(issue = cur.issue.copy(labels = cur.issue.labels.filterNot { it.name == labelName }))
+                        } else cur
+                        s.copy(
+                            selectedIssueDetail = updatedIssue,
+                            issues = s.issues.map {
+                                if (it.number == issueNumber) it.copy(labels = it.labels.filterNot { l -> l.name == labelName }) else it
+                            },
+                        )
+                    }
+                }
+                onSnackbar("Removed label '$labelName' from #$issueNumber")
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (!isStillCurrentRepo(repo)) return@launch
+                onSnackbar("Remove label failed: ${e.message}")
+            }
+        }
+    }
+
+    fun updateRepoMetadata(description: String, homepage: String) {
+        val repo = currentRepo() ?: return
+        scope.launch {
+            _state.update { it.copy(actionBusy = true) }
+            try {
+                val updated = extApi.updateRepository(
+                    owner = repo.owner.login,
+                    repo = repo.name,
+                    request = UpdateRepoRequest(
+                        description = description.trim(),
+                        homepage = homepage.trim(),
+                    ),
+                )
+                if (!isStillCurrentRepo(repo)) return@launch
+                _state.update { it.copy(actionBusy = false, repoDetail = updated) }
+                onSnackbar("Updated repository info")
+                onRefreshRepos()
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (!isStillCurrentRepo(repo)) return@launch
+                _state.update { it.copy(actionBusy = false) }
+                onSnackbar("Update repo info failed: ${e.message}")
             }
         }
     }

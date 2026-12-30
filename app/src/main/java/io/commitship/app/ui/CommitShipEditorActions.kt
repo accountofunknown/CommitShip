@@ -367,3 +367,57 @@ fun CommitShipViewModel.openDiffViewer(item: FileDiffItem) {
 fun CommitShipViewModel.closeDiffViewer() {
     _uiState.update { it.copy(diffViewer = null) }
 }
+
+fun CommitShipViewModel.renameEditorFile(oldPath: String, rawNewPath: String, currentContent: String) {
+    val newPath = rawNewPath.trim().replace('\\', '/').trimStart('/')
+    if (newPath.isEmpty() || newPath.contains("..") || newPath.endsWith("/")) {
+        _uiState.update { it.copy(snackbarMessage = "Invalid destination file path") }
+        return
+    }
+    if (newPath == oldPath) return
+
+    val state = _uiState.value
+    val existedRemotely = state.remoteTree.any { it.type == "blob" && it.path == oldPath }
+    val bytes = currentContent.toByteArray(Charsets.UTF_8)
+    val rules = state.repoDefaults.executableRules
+    val staged = ZipArchiveImporter.stageSingleFile(
+        relativePath = newPath,
+        bytes = bytes,
+        executableRules = rules,
+        blockSensitiveFiles = false,
+    )
+
+    _uiState.update { current ->
+        val updatedStaged = current.stagedFiles.toMutableMap()
+        updatedStaged.remove(oldPath)
+        updatedStaged[newPath] = staged
+
+        val updatedDeletions = current.explicitDeletions.toMutableSet()
+        updatedDeletions.remove(newPath)
+        if (existedRemotely) {
+            updatedDeletions.add(oldPath)
+        }
+
+        val updatedTabs = current.openEditorTabs.map { if (it == oldPath) newPath else it }.distinct()
+        val secretFindings = SecretContentScanner.scanAll(updatedStaged)
+        val updatedSession = current.editorSession?.takeIf { it.path == oldPath }?.copy(
+            path = newPath,
+            originalContent = currentContent,
+            draftContent = null,
+        )
+
+        StagingStateReducer.recomputeDiff(
+            current.copy(
+                stagingOrigin = if (current.stagingOrigin == StagingOrigin.NONE) StagingOrigin.SINGLE_FILES else current.stagingOrigin,
+                stagedFiles = updatedStaged,
+                explicitDeletions = updatedDeletions,
+                openEditorTabs = updatedTabs,
+                editorSession = updatedSession,
+                secretContentFindings = secretFindings,
+                excludedPaths = current.excludedPaths - newPath + secretFindings.keys,
+                snackbarMessage = "Staged rename: $oldPath → $newPath",
+            )
+        )
+    }
+    persistCurrentStagingDraft()
+}

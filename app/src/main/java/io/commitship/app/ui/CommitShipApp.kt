@@ -222,6 +222,7 @@ fun CommitShipApp(
                     onOpenFile = viewModel::openFileInEditor,
                     onCreateNewFile = viewModel::createNewFileInEditor,
                     onDeleteFile = viewModel::stageFileDeletion,
+                    onRenameFile = viewModel::renameEditorFile,
                     onEditorContentChanged = viewModel::updateEditorDraft,
                     onDiscardEditorDraft = viewModel::discardEditorDraft,
                     onSaveEditorContent = viewModel::saveEditorContent,
@@ -252,6 +253,10 @@ fun CommitShipApp(
                     hubState = hubState,
                     hub = viewModel.hub,
                     onSelectBranch = viewModel::selectBranch,
+                    onOpenFileInEditor = { path ->
+                        viewModel.openFileInEditor(path)
+                        viewModel.setActiveTab(AppTab.EDITOR)
+                    },
                     onOpenUrl = openUrl,
                 )
                 AppTab.RELEASES_CI -> ReleasesCiScreen(

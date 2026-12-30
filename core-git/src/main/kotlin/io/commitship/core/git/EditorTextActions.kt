@@ -131,15 +131,130 @@ object EditorTextActions {
         return text.length
     }
 
-    fun findMatchRanges(text: String, query: String): List<IntRange> {
+    fun isValidRegex(pattern: String): Boolean {
+        if (pattern.isEmpty()) return true
+        return try {
+            Regex(pattern)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun findMatchRanges(
+        text: String,
+        query: String,
+        ignoreCase: Boolean = true,
+        useRegex: Boolean = false,
+    ): List<IntRange> {
         if (query.isEmpty()) return emptyList()
+        if (useRegex) {
+            val regex = try {
+                if (ignoreCase) Regex(query, setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
+                else Regex(query, setOf(RegexOption.MULTILINE))
+            } catch (_: Exception) {
+                return emptyList()
+            }
+            return regex.findAll(text)
+                .map { it.range }
+                .filter { !it.isEmpty() }
+                .take(2_000)
+                .toList()
+        }
         val matches = mutableListOf<IntRange>()
-        var index = text.indexOf(query, startIndex = 0, ignoreCase = true)
+        var index = text.indexOf(query, startIndex = 0, ignoreCase = ignoreCase)
         while (index >= 0) {
             matches.add(index until (index + query.length))
-            index = text.indexOf(query, startIndex = index + query.length, ignoreCase = true)
+            index = text.indexOf(query, startIndex = index + query.length, ignoreCase = ignoreCase)
         }
         return matches
+    }
+
+    fun replaceAllMatches(
+        text: String,
+        query: String,
+        replacement: String,
+        ignoreCase: Boolean = true,
+        useRegex: Boolean = false,
+    ): String {
+        if (query.isEmpty()) return text
+        if (useRegex) {
+            val regex = try {
+                if (ignoreCase) Regex(query, setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
+                else Regex(query, setOf(RegexOption.MULTILINE))
+            } catch (_: Exception) {
+                return text
+            }
+            return try {
+                regex.replace(text, replacement)
+            } catch (_: Exception) {
+                regex.replace(text) { replacement }
+            }
+        }
+        return text.replace(query, replacement, ignoreCase = ignoreCase)
+    }
+
+    fun moveLineUp(text: String, cursorOffset: Int): TextEditResult {
+        val pos = cursorOffset.coerceIn(0, text.length)
+        val lines = text.split("\n").toMutableList()
+        val lineIdx = text.substring(0, pos).count { it == '\n' }
+        if (lineIdx <= 0 || lineIdx >= lines.size) return TextEditResult(text, pos)
+        val lineStart = if (lineIdx == 0) 0 else text.lastIndexOf('\n', pos - 1) + 1
+        val col = (pos - lineStart).coerceAtLeast(0)
+        val tmp = lines[lineIdx - 1]
+        lines[lineIdx - 1] = lines[lineIdx]
+        lines[lineIdx] = tmp
+        val updated = lines.joinToString("\n")
+        val newLineStart = offsetForLine(updated, lineIdx)
+        val newCursor = (newLineStart + col).coerceAtMost(newLineStart + lines[lineIdx - 1].length)
+        return TextEditResult(updated, newCursor)
+    }
+
+    fun moveLineDown(text: String, cursorOffset: Int): TextEditResult {
+        val pos = cursorOffset.coerceIn(0, text.length)
+        val lines = text.split("\n").toMutableList()
+        val lineIdx = text.substring(0, pos).count { it == '\n' }
+        if (lineIdx < 0 || lineIdx >= lines.lastIndex) return TextEditResult(text, pos)
+        val lineStart = if (lineIdx == 0) 0 else text.lastIndexOf('\n', pos - 1) + 1
+        val col = (pos - lineStart).coerceAtLeast(0)
+        val tmp = lines[lineIdx + 1]
+        lines[lineIdx + 1] = lines[lineIdx]
+        lines[lineIdx] = tmp
+        val updated = lines.joinToString("\n")
+        val newLineStart = offsetForLine(updated, lineIdx + 2)
+        val newCursor = (newLineStart + col).coerceAtMost(newLineStart + lines[lineIdx + 1].length)
+        return TextEditResult(updated, newCursor)
+    }
+
+    fun deleteLine(text: String, cursorOffset: Int): TextEditResult {
+        if (text.isEmpty()) return TextEditResult("", 0)
+        val pos = cursorOffset.coerceIn(0, text.length)
+        val lines = text.split("\n").toMutableList()
+        val lineIdx = text.substring(0, pos).count { it == '\n' }.coerceIn(0, lines.lastIndex)
+        lines.removeAt(lineIdx)
+        val updated = lines.joinToString("\n")
+        val targetLine = (lineIdx + 1).coerceAtMost(lines.size.coerceAtLeast(1))
+        val newCursor = if (updated.isEmpty()) 0 else offsetForLine(updated, targetLine)
+        return TextEditResult(updated, newCursor)
+    }
+
+    fun sortLines(text: String, selectionStart: Int, selectionEnd: Int): TextEditResult {
+        if (text.isEmpty()) return TextEditResult("", 0)
+        val start = minOf(selectionStart, selectionEnd).coerceIn(0, text.length)
+        val end = maxOf(selectionStart, selectionEnd).coerceIn(0, text.length)
+        val lines = text.split("\n").toMutableList()
+        if (start == end) {
+            val sorted = lines.sortedWith(String.CASE_INSENSITIVE_ORDER).joinToString("\n")
+            return TextEditResult(sorted, start.coerceAtMost(sorted.length))
+        }
+        val firstLine = text.substring(0, start).count { it == '\n' }
+        val lastLine = text.substring(0, end).count { it == '\n' }.coerceIn(firstLine, lines.lastIndex)
+        val sub = lines.subList(firstLine, lastLine + 1).sortedWith(String.CASE_INSENSITIVE_ORDER)
+        for (i in sub.indices) {
+            lines[firstLine + i] = sub[i]
+        }
+        val updated = lines.joinToString("\n")
+        return TextEditResult(updated, offsetForLine(updated, firstLine + 1))
     }
 
     fun formatCode(text: String, fileName: String): String {

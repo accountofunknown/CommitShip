@@ -38,6 +38,7 @@ data class GitHubRepoDetail(
     val owner: GitHubOwner,
     @SerialName("private") val isPrivate: Boolean = false,
     val description: String? = null,
+    val homepage: String? = null,
     @SerialName("default_branch") val defaultBranch: String = "main",
     @SerialName("html_url") val htmlUrl: String = "",
     @SerialName("stargazers_count") val stargazersCount: Int = 0,
@@ -182,6 +183,7 @@ data class GitHubPullRequestItem(
     val state: String = "open",
     val body: String? = null,
     val draft: Boolean = false,
+    val labels: List<GitHubLabel> = emptyList(),
     val merged: Boolean = false,
     val mergeable: Boolean? = null,
     val user: GitHubOwner? = null,
@@ -313,4 +315,32 @@ data class GitHubNotificationItem(
     @SerialName("updated_at") val updatedAt: String? = null,
     val subject: NotificationSubject = NotificationSubject(),
     val repository: NotificationRepo = NotificationRepo(),
+)
+
+// --- Repository Settings Update, Labels & Code Search (v2.1.0) ---
+
+@Serializable
+data class UpdateRepoRequest(
+    val description: String? = null,
+    val homepage: String? = null,
+)
+
+@Serializable
+data class AddLabelsRequest(
+    val labels: List<String>,
+)
+
+@Serializable
+data class CodeSearchItem(
+    val name: String,
+    val path: String,
+    val sha: String = "",
+    @SerialName("html_url") val htmlUrl: String = "",
+)
+
+@Serializable
+data class CodeSearchResponse(
+    @SerialName("total_count") val totalCount: Int = 0,
+    @SerialName("incomplete_results") val incompleteResults: Boolean = false,
+    val items: List<CodeSearchItem> = emptyList(),
 )

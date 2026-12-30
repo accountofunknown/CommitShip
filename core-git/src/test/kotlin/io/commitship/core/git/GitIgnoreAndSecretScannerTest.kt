@@ -114,11 +114,8 @@ class GitIgnoreAndSecretScannerTest {
     fun `GitIgnoreMatcher parseScoped and ZipArchiveImporter respect nested subdirectory gitignore`() {
         val matcher = GitIgnoreMatcher.parseScoped(
             mapOf(
-                "" to "*.tmp
-",
-                "sub" to "*.bak
-!keep.tmp
-",
+                "" to "*.tmp\n",
+                "sub" to "*.bak\n!keep.tmp\n",
             )
         )
         assertTrue(matcher.isIgnored("root.tmp"))
@@ -129,8 +126,7 @@ class GitIgnoreAndSecretScannerTest {
 
         val zip = buildZip(
             mapOf(
-                "sub/.gitignore" to "*.bak
-".toByteArray(),
+                "sub/.gitignore" to "*.bak\n".toByteArray(),
                 "sub/keep.txt" to "ok".toByteArray(),
                 "sub/drop.bak" to "skip".toByteArray(),
                 "top.bak" to "keep outside sub".toByteArray(),

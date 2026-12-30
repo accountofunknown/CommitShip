@@ -198,7 +198,7 @@ object EditorTextActions {
         val pos = cursorOffset.coerceIn(0, text.length)
         val lines = text.split("\n").toMutableList()
         val lineIdx = text.substring(0, pos).count { it == '\n' }
-        if (lineIdx <= 0 || lineIdx >= lines.size) return TextEditResult(text, pos)
+        if (lineIdx <= 0 || lineIdx >= lines.size) return TextEditResult(text, pos, pos)
         val lineStart = if (lineIdx == 0) 0 else text.lastIndexOf('\n', pos - 1) + 1
         val col = (pos - lineStart).coerceAtLeast(0)
         val tmp = lines[lineIdx - 1]
@@ -207,14 +207,14 @@ object EditorTextActions {
         val updated = lines.joinToString("\n")
         val newLineStart = offsetForLine(updated, lineIdx)
         val newCursor = (newLineStart + col).coerceAtMost(newLineStart + lines[lineIdx - 1].length)
-        return TextEditResult(updated, newCursor)
+        return TextEditResult(updated, newCursor, newCursor)
     }
 
     fun moveLineDown(text: String, cursorOffset: Int): TextEditResult {
         val pos = cursorOffset.coerceIn(0, text.length)
         val lines = text.split("\n").toMutableList()
         val lineIdx = text.substring(0, pos).count { it == '\n' }
-        if (lineIdx < 0 || lineIdx >= lines.lastIndex) return TextEditResult(text, pos)
+        if (lineIdx < 0 || lineIdx >= lines.lastIndex) return TextEditResult(text, pos, pos)
         val lineStart = if (lineIdx == 0) 0 else text.lastIndexOf('\n', pos - 1) + 1
         val col = (pos - lineStart).coerceAtLeast(0)
         val tmp = lines[lineIdx + 1]
@@ -223,11 +223,11 @@ object EditorTextActions {
         val updated = lines.joinToString("\n")
         val newLineStart = offsetForLine(updated, lineIdx + 2)
         val newCursor = (newLineStart + col).coerceAtMost(newLineStart + lines[lineIdx + 1].length)
-        return TextEditResult(updated, newCursor)
+        return TextEditResult(updated, newCursor, newCursor)
     }
 
     fun deleteLine(text: String, cursorOffset: Int): TextEditResult {
-        if (text.isEmpty()) return TextEditResult("", 0)
+        if (text.isEmpty()) return TextEditResult("", 0, 0)
         val pos = cursorOffset.coerceIn(0, text.length)
         val lines = text.split("\n").toMutableList()
         val lineIdx = text.substring(0, pos).count { it == '\n' }.coerceIn(0, lines.lastIndex)
@@ -235,17 +235,18 @@ object EditorTextActions {
         val updated = lines.joinToString("\n")
         val targetLine = (lineIdx + 1).coerceAtMost(lines.size.coerceAtLeast(1))
         val newCursor = if (updated.isEmpty()) 0 else offsetForLine(updated, targetLine)
-        return TextEditResult(updated, newCursor)
+        return TextEditResult(updated, newCursor, newCursor)
     }
 
     fun sortLines(text: String, selectionStart: Int, selectionEnd: Int): TextEditResult {
-        if (text.isEmpty()) return TextEditResult("", 0)
+        if (text.isEmpty()) return TextEditResult("", 0, 0)
         val start = minOf(selectionStart, selectionEnd).coerceIn(0, text.length)
         val end = maxOf(selectionStart, selectionEnd).coerceIn(0, text.length)
         val lines = text.split("\n").toMutableList()
         if (start == end) {
             val sorted = lines.sortedWith(String.CASE_INSENSITIVE_ORDER).joinToString("\n")
-            return TextEditResult(sorted, start.coerceAtMost(sorted.length))
+            val pos = start.coerceAtMost(sorted.length)
+            return TextEditResult(sorted, pos, pos)
         }
         val firstLine = text.substring(0, start).count { it == '\n' }
         val lastLine = text.substring(0, end).count { it == '\n' }.coerceIn(firstLine, lines.lastIndex)
@@ -254,7 +255,8 @@ object EditorTextActions {
             lines[firstLine + i] = sub[i]
         }
         val updated = lines.joinToString("\n")
-        return TextEditResult(updated, offsetForLine(updated, firstLine + 1))
+        val pos = offsetForLine(updated, firstLine + 1)
+        return TextEditResult(updated, pos, pos)
     }
 
     fun formatCode(text: String, fileName: String): String {

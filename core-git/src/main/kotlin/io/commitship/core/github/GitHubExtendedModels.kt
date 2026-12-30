@@ -183,7 +183,6 @@ data class GitHubPullRequestItem(
     val state: String = "open",
     val body: String? = null,
     val draft: Boolean = false,
-    val labels: List<GitHubLabel> = emptyList(),
     val merged: Boolean = false,
     val mergeable: Boolean? = null,
     val user: GitHubOwner? = null,

@@ -188,4 +188,25 @@ class ZipArchiveImporterTest {
         )
         assertEquals("app/src/main/kotlin/io/example/build/Builder.kt", staged.path)
     }
+
+    @Test
+    fun `importZip still updates already-tracked files even when gitignore matches them`() {
+        val zip = buildZip(
+            mapOf(
+                ".gitignore" to "*.log\nconfig/tracked.cfg\n".toByteArray(),
+                "config/tracked.cfg" to "updated=true".toByteArray(),
+                "untracked.log" to "should skip".toByteArray(),
+                "src/Main.kt" to "fun main() {}".toByteArray(),
+            )
+        )
+        val result = ZipArchiveImporter.importZip(
+            inputStream = ByteArrayInputStream(zip),
+            unwrapSingleTopFolder = false,
+            trackedRemotePaths = setOf("config/tracked.cfg"),
+        )
+        assertTrue("config/tracked.cfg" in result.files)
+        assertEquals("updated=true", result.files.getValue("config/tracked.cfg").content.decodeToString())
+        assertFalse("untracked.log" in result.files)
+        assertEquals(listOf("untracked.log"), result.skippedGitIgnorePaths)
+    }
 }

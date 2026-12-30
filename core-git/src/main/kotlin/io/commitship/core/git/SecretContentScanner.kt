@@ -1,8 +1,9 @@
 package io.commitship.core.git
 
 /**
- * Scans staged text files for high-confidence accidentally pasted credentials or private keys.
- * Uses overlapping chunked scanning so large text files (up to 15 MB) are checked without OOM.
+ * Scans staged files for high-confidence accidentally staged credentials, keystores, or private keys.
+ * Checks sensitive filenames/extensions (including binary keystores) and runs overlapping chunked
+ * content scanning on text files up to 15 MB without OOM.
  * Returns only the file path and secret category label — never logs or returns the secret value.
  */
 object SecretContentScanner {
@@ -16,6 +17,10 @@ object SecretContentScanner {
         val label: String,
         val regex: Regex,
     )
+
+    private val SAFE_ENV_SUFFIXES = setOf("example", "sample", "template", "dist", "defaults")
+    private val KEYSTORE_EXTENSIONS = setOf("p12", "pfx", "jks", "keystore")
+    private val SSH_PRIVATE_KEY_NAMES = setOf("id_rsa", "id_ed25519", "id_ecdsa", "id_dsa")
 
     private val PATTERNS = listOf(
         SecretPattern(
@@ -42,9 +47,45 @@ object SecretContentScanner {
             label = "Slack API Token",
             regex = Regex("\\bxox[baprs]-[0-9A-Za-z-]{10,}\\b"),
         ),
+        SecretPattern(
+            label = "AI Provider API Key",
+            regex = Regex("\\b(?:sk-proj-[A-Za-z0-9\\-_]{20,}|sk-ant-[A-Za-z0-9\\-_]{20,}|gsk_[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{24,})\\b"),
+        ),
+        SecretPattern(
+            label = "Database / Broker URI with Credentials",
+            regex = Regex("(?:postgres(?:ql)?|mysql|mongodb(?:\\+srv)?|redis|rediss|amqp|amqps)://[^/\\s:@]+:[^/\\s@]+@"),
+        ),
+        SecretPattern(
+            label = "Package Registry / Mail API Token",
+            regex = Regex("\\b(?:SG\\.[A-Za-z0-9_\\-]{22}\\.[A-Za-z0-9_\\-]{43}|npm_[A-Za-z0-9]{36}|pypi-AgEIcHlwaS5vcmc[A-Za-z0-9_\\-]{50,})\\b"),
+        ),
     )
 
+    fun scanPath(path: String): String? {
+        val fileName = path.substringAfterLast('/').lowercase()
+        if (fileName.isEmpty()) return null
+        if (fileName in SSH_PRIVATE_KEY_NAMES) {
+            return "SSH private key file"
+        }
+        val ext = fileName.substringAfterLast('.', missingDelimiterValue = "")
+        if (ext in KEYSTORE_EXTENSIONS) {
+            return "Keystore or certificate bundle file"
+        }
+        if (fileName == ".env") {
+            return "Environment secrets file (.env)"
+        }
+        if (fileName.startsWith(".env.")) {
+            val suffix = fileName.removePrefix(".env.")
+            if (suffix.isNotEmpty() && suffix !in SAFE_ENV_SUFFIXES) {
+                return "Environment secrets file (.env)"
+            }
+        }
+        return null
+    }
+
     fun scanFile(file: StagedFile): String? {
+        scanPath(file.path)?.let { return it }
+
         val bytes = file.content
         if (bytes.isEmpty() || bytes.size > MAX_SCAN_BYTES) return null
         val sample = if (bytes.size > BINARY_SAMPLE_BYTES) {

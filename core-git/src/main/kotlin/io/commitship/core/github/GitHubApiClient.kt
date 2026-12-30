@@ -170,8 +170,7 @@ class GitHubApiClient(
         val blob = getJson<GitBlobResponse>(
             "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/blobs/${enc(blobSha)}"
         )
-        val cleaned = blob.content.replace("\n", "").replace("\r", "")
-        return cleaned.decodeBase64()?.toByteArray() ?: ByteArray(0)
+        return decodeGitBlobContent(blob)
     }
 
     override suspend fun createBlob(owner: String, repo: String, content: ByteArray): String {
@@ -423,4 +422,24 @@ class GitHubApiClient(
             .writeTimeout(60, TimeUnit.SECONDS)
             .build()
     }
+}
+
+/**
+ * Decodes a GitHub Git Blob payload strictly:
+ * - Legitimate 0-byte files return an empty ByteArray.
+ * - Non-base64 encodings or malformed base64 payloads throw [IOException] instead of silently returning empty bytes.
+ */
+internal fun decodeGitBlobContent(blob: GitBlobResponse): ByteArray {
+    if (blob.encoding.isNotEmpty() && !blob.encoding.equals("base64", ignoreCase = true)) {
+        throw IOException("Unsupported GitHub blob encoding '${blob.encoding}' for ${blob.sha}")
+    }
+    val cleaned = blob.content.replace("\n", "").replace("\r", "")
+    if (cleaned.isEmpty()) {
+        if (blob.size > 0L) {
+            throw IOException("GitHub returned empty content for non-empty blob ${blob.sha} (expected ${blob.size} bytes)")
+        }
+        return ByteArray(0)
+    }
+    return cleaned.decodeBase64()?.toByteArray()
+        ?: throw IOException("Failed to decode base64 content for GitHub blob ${blob.sha}")
 }

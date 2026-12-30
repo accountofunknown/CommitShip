@@ -12,48 +12,8 @@ permissions:
   contents: read
 
 jobs:
-  bootstrap-zip:
-    name: Bootstrap ZIP (if present)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    permissions:
-      contents: write
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - name: Unpack CommitShip.zip into main (preserving .github/)
-        run: |
-          if [ -f "CommitShip.zip" ]; then
-            mkdir -p /tmp/cs_unpack
-            unzip -q -o CommitShip.zip -d /tmp/cs_unpack
-            rm -rf /tmp/cs_unpack/.github /tmp/cs_unpack/CommitShip/.github
-            if [ -d "/tmp/cs_unpack/CommitShip" ]; then
-              SRC_DIR="/tmp/cs_unpack/CommitShip"
-            else
-              SRC_DIR="/tmp/cs_unpack"
-            fi
-            if [ ! -f "$SRC_DIR/settings.gradle.kts" ] || [ ! -f "$SRC_DIR/app/build.gradle.kts" ] || [ ! -f "$SRC_DIR/core-git/build.gradle.kts" ]; then
-              echo "::error::CommitShip.zip appears to be a partial archive (missing required Gradle project files); aborting rsync --delete to protect main."
-              exit 1
-            fi
-            rsync -a --delete --exclude='.git' --exclude='.github' "$SRC_DIR/" ./
-            rm -f CommitShip.zip
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add -A
-            if ! git diff --cached --quiet; then
-              git commit -m "Unpack CommitShip source archive [skip ci]"
-              git push origin HEAD:main
-            fi
-          fi
-
   build-and-test:
     name: Unit Tests & APK Build
-    needs: [ bootstrap-zip ]
-    if: always() && (needs.bootstrap-zip.result == 'success' || needs.bootstrap-zip.result == 'skipped')
     permissions:
       contents: read
     runs-on: ubuntu-latest

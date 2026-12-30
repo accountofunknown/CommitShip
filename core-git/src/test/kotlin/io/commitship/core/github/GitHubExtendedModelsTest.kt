@@ -1,5 +1,6 @@
 package io.commitship.core.github
 
+import java.io.IOException
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -71,5 +72,39 @@ class GitHubExtendedModelsTest {
     @Test
     fun `GraphQL endpoint passes strict api github com HTTPS host validation`() {
         GitHubApiClient.validateAllowedEndpoint("https", "api.github.com")
+    }
+
+    @Test
+    fun `decodeGitBlobContent decodes valid base64 with line breaks and allows empty 0-byte files`() {
+        val decoded = decodeGitBlobContent(
+            GitBlobResponse(sha = "abc", size = 5, content = "aGVs\nbG8=\n", encoding = "base64")
+        )
+        assertEquals("hello", decoded.decodeToString())
+
+        val empty = decodeGitBlobContent(
+            GitBlobResponse(sha = "empty", size = 0, content = "", encoding = "base64")
+        )
+        assertEquals(0, empty.size)
+    }
+
+    @Test(expected = IOException::class)
+    fun `decodeGitBlobContent throws IOException on malformed base64`() {
+        decodeGitBlobContent(
+            GitBlobResponse(sha = "bad", size = 4, content = "!!!not-base64!!!", encoding = "base64")
+        )
+    }
+
+    @Test(expected = IOException::class)
+    fun `decodeGitBlobContent throws IOException on unsupported encoding`() {
+        decodeGitBlobContent(
+            GitBlobResponse(sha = "utf8", size = 5, content = "hello", encoding = "utf-8")
+        )
+    }
+
+    @Test(expected = IOException::class)
+    fun `decodeGitBlobContent throws IOException when non-zero blob returns empty content`() {
+        decodeGitBlobContent(
+            GitBlobResponse(sha = "trunc", size = 42, content = "", encoding = "base64")
+        )
     }
 }

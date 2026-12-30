@@ -111,6 +111,7 @@ object ZipArchiveImporter {
         blockSensitiveFiles: Boolean = true,
         repoGitIgnoreContent: String? = null,
         repoGitIgnoreFiles: Map<String, String> = emptyMap(),
+        trackedRemotePaths: Set<String> = emptySet(),
         maxEntries: Int = DEFAULT_MAX_ENTRIES,
         maxTotalBytes: Long = DEFAULT_MAX_TOTAL_BYTES,
         maxSingleFileBytes: Long = DEFAULT_MAX_SINGLE_FILE_BYTES,
@@ -221,7 +222,7 @@ object ZipArchiveImporter {
                 skippedSensitive.add(finalPath)
                 continue
             }
-            if (gitIgnoreMatcher.isIgnored(finalPath)) {
+            if (finalPath !in trackedRemotePaths && gitIgnoreMatcher.isIgnored(finalPath)) {
                 skippedGitIgnore.add(finalPath)
                 ignoredCount++
                 continue

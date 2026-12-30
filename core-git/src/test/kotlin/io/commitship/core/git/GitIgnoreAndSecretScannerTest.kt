@@ -139,4 +139,19 @@ class GitIgnoreAndSecretScannerTest {
         assertEquals(setOf("sub/.gitignore", "sub/keep.txt", "top.bak"), result.files.keys)
         assertEquals(listOf("sub/drop.bak"), result.skippedGitIgnorePaths)
     }
+
+    @Test
+    fun `SecretContentScanner detects AI keys, DB URIs, binary keystores, and env files but allows env example`() {
+        val aiKey = StagedFile("ai.txt", "key=gsk_1234567890abcdefghijkl".toByteArray(), "s1")
+        val dbUri = StagedFile("db.txt", "url=postgresql://admin:supersecret@db.internal:5432/prod".toByteArray(), "s2")
+        val keystore = StagedFile("signing/release.p12", byteArrayOf(0, 1, 2, 3, 0, 4), "s3")
+        val envProd = StagedFile(".env.production", "PORT=8080".toByteArray(), "s4")
+        val envExample = StagedFile(".env.example", "PORT=8080".toByteArray(), "s5")
+
+        assertEquals("AI Provider API Key", SecretContentScanner.scanFile(aiKey))
+        assertEquals("Database / Broker URI with Credentials", SecretContentScanner.scanFile(dbUri))
+        assertEquals("Keystore or certificate bundle file", SecretContentScanner.scanFile(keystore))
+        assertEquals("Environment secrets file (.env)", SecretContentScanner.scanFile(envProd))
+        assertNull(SecretContentScanner.scanFile(envExample))
+    }
 }

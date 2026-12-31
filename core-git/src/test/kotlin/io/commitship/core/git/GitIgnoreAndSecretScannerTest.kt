@@ -165,4 +165,13 @@ class GitIgnoreAndSecretScannerTest {
         assertTrue(ZipArchiveImporter.isSensitiveOrBuildArtifact(".env.production"))
         assertTrue(ZipArchiveImporter.matchesExecutableRule("scripts/deploy.sh", listOf("scripts/*.sh")))
     }
+
+    @Test
+    fun `SecretContentScanner detects legacy OpenAI API keys without flagging normal text`() {
+        val legacyKey = "sk-" + "a".repeat(20) + "T3BlbkFJ" + "b".repeat(20)
+        val flagged = StagedFile("openai.kt", "val k = \"$legacyKey\"".toByteArray(), "s8", executable = false)
+        val normal = StagedFile("notes.kt", "val slug = \"sk-button-primary-large-variant\"".toByteArray(), "s9", executable = false)
+        assertEquals("AI Provider API Key", SecretContentScanner.scanFile(flagged))
+        assertNull(SecretContentScanner.scanFile(normal))
+    }
 }

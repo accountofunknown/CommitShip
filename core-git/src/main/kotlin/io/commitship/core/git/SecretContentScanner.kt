@@ -49,7 +49,7 @@ object SecretContentScanner {
         ),
         SecretPattern(
             label = "AI Provider API Key",
-            regex = Regex("\\b(?:sk-(?:proj|svcacct|ant)-[A-Za-z0-9\\-_]{20,}|gsk_[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{24,})\\b"),
+            regex = Regex("\\b(?:sk-(?:proj|svcacct|ant)-[A-Za-z0-9\\-_]{20,}|sk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}|gsk_[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{24,})\\b"),
         ),
         SecretPattern(
             label = "Database / Broker URI with Credentials",

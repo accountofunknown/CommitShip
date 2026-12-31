@@ -30,6 +30,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -132,7 +133,14 @@ fun WorkflowRunDetailSheet(
                             Text("Artifacts (${inspector.artifacts.size})", style = MaterialTheme.typography.titleSmall)
                         }
                         items(inspector.artifacts, key = { it.id }) { art ->
+                            val canOpenArtifact = !art.expired && run.htmlUrl.isNotBlank()
                             Card(
+                                onClick = {
+                                    if (canOpenArtifact) {
+                                        onOpenUrl("${run.htmlUrl}#artifacts")
+                                    }
+                                },
+                                enabled = canOpenArtifact,
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -152,10 +160,19 @@ fun WorkflowRunDetailSheet(
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        text = formatArtifactSize(art.sizeInBytes),
+                                        text = if (art.expired) "Expired" else formatArtifactSize(art.sizeInBytes),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
+                                    if (canOpenArtifact) {
+                                        Spacer(Modifier.width(6.dp))
+                                        Icon(
+                                            Icons.Default.OpenInNew,
+                                            contentDescription = "Open artifacts on GitHub",
+                                            modifier = Modifier.size(15.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -173,11 +190,32 @@ fun WorkflowRunDetailSheet(
                                 modifier = Modifier.padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Text(
-                                    text = "${job.name} (${job.conclusion ?: job.status})",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "${job.name} (${job.conclusion ?: job.status})",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (job.htmlUrl.isNotBlank()) {
+                                        IconButton(
+                                            onClick = { onOpenUrl(job.htmlUrl) },
+                                            modifier = Modifier.size(32.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.Default.OpenInNew,
+                                                contentDescription = "Open job logs on GitHub",
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                }
                                 job.steps.forEach { step ->
                                     val (icon, tint) = when (step.conclusion) {
                                         "success" -> Icons.Default.CheckCircle to diffColors.addedFg

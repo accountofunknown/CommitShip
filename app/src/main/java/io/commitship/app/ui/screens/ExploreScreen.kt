@@ -537,17 +537,19 @@ private fun ExploreRepoCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (!repo.description.isNullOrBlank()) {
+            val cardDesc = repo.description
+            if (!cardDesc.isNullOrBlank()) {
                 Text(
-                    text = repo.description,
+                    text = cardDesc,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            val cardLang = repo.language
             val meta = buildList {
-                if (!repo.language.isNullOrBlank()) add(repo.language)
+                if (!cardLang.isNullOrBlank()) add(cardLang)
                 add("★ ${formatCompactCount(repo.stargazersCount)}")
                 add("Forks ${formatCompactCount(repo.forksCount)}")
                 if (repo.archived) add("Archived")
@@ -618,8 +620,9 @@ private fun ExploreRepoDetailSheet(
                         TextButton(onClick = { onOpenUrl(repo.htmlUrl) }) { Text("GitHub") }
                     }
                 }
-                if (!repo.description.isNullOrBlank()) {
-                    Text(repo.description, style = MaterialTheme.typography.bodyMedium)
+                val detailDesc = repo.description
+                if (!detailDesc.isNullOrBlank()) {
+                    Text(detailDesc, style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(4.dp))
                 }
                 Text(
@@ -750,9 +753,10 @@ private fun ExploreUserSheet(
                     }
                 }
                 detail.profile?.let { p ->
-                    if (!p.bio.isNullOrBlank()) {
+                    val userBio = p.bio
+                    if (!userBio.isNullOrBlank()) {
                         Spacer(Modifier.height(4.dp))
-                        Text(p.bio, style = MaterialTheme.typography.bodyMedium)
+                        Text(userBio, style = MaterialTheme.typography.bodyMedium)
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(

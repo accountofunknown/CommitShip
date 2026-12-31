@@ -279,7 +279,7 @@ fun CommitShipViewModel.discardEditorDraft(path: String) {
 
 fun CommitShipViewModel.saveEditorContent(path: String, content: String) {
     try {
-        val rules = _uiState.value.repoDefaults.executableRules
+        val rules = if (_uiState.value.safetyGuards.preserveExecutableMode) _uiState.value.repoDefaults.executableRules else emptyList()
         val staged = ZipArchiveImporter.stageSingleFile(
             repoPath = path,
             bytes = content.toByteArray(Charsets.UTF_8),
@@ -372,12 +372,12 @@ fun CommitShipViewModel.renameEditorFile(oldPath: String, rawNewPath: String, cu
         val existedRemotely = state.remoteTree.any { it.type == "blob" && it.path == oldPath }
         val newRemoteSha = state.remoteTree.firstOrNull { it.type == "blob" && it.path == newPath }?.sha
         val bytes = currentContent.toByteArray(Charsets.UTF_8)
-        val rules = state.repoDefaults.executableRules
+        val rules = if (state.safetyGuards.preserveExecutableMode) state.repoDefaults.executableRules else emptyList()
         val staged = ZipArchiveImporter.stageSingleFile(
             repoPath = newPath,
             bytes = bytes,
             executableRules = rules,
-            blockSensitiveFiles = true,
+            blockSensitiveFiles = state.safetyGuards.secretBlocklistEnabled,
         )
 
         discardEditorDraft(oldPath)
@@ -401,7 +401,7 @@ fun CommitShipViewModel.renameEditorFile(oldPath: String, rawNewPath: String, cu
             }
 
             val updatedTabs = current.openEditorTabs.map { if (it == oldPath) newPath else it }.distinct()
-            val secretFindings = SecretContentScanner.scanAll(updatedStaged)
+            val secretFindings = if (current.safetyGuards.secretBlocklistEnabled) SecretContentScanner.scanAll(updatedStaged) else emptyMap()
             val updatedSession = current.editorSession?.takeIf { it.path == oldPath }?.copy(
                 path = newPath,
                 originalContent = currentContent,

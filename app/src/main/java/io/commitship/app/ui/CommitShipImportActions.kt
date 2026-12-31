@@ -38,7 +38,7 @@ fun CommitShipViewModel.importZipFromUri(uri: Uri, unwrapOverride: Boolean? = nu
             val stateNow = _uiState.value
             val targetRepoFullName = stateNow.selectedRepo?.fullName
             val targetBranch = stateNow.selectedBranch
-            val rules = stateNow.repoDefaults.executableRules
+            val rules = if (stateNow.safetyGuards.preserveExecutableMode) stateNow.repoDefaults.executableRules else emptyList()
             val remoteTopFolders = stateNow.remoteTree
                 .mapNotNull { entry ->
                     val slash = entry.path.indexOf('/')
@@ -173,7 +173,8 @@ fun CommitShipViewModel.confirmSingleFiles(entries: List<PendingSingleFile>) {
     viewModelScope.launch {
         _uiState.update { it.copy(pendingSingleFiles = emptyList(), workspaceLoading = true) }
         try {
-            val rules = _uiState.value.repoDefaults.executableRules
+            val guards = _uiState.value.safetyGuards
+            val rules = if (guards.preserveExecutableMode) _uiState.value.repoDefaults.executableRules else emptyList()
             val (newFiles, blockedPaths, newSecretFindings) = withContext(Dispatchers.IO) {
                 val map = linkedMapOf<String, StagedFile>()
                 val blocked = mutableListOf<String>()
@@ -183,7 +184,7 @@ fun CommitShipViewModel.confirmSingleFiles(entries: List<PendingSingleFile>) {
                         entry.targetRepoPath,
                         isDirectory = false,
                     )
-                    if (ZipArchiveImporter.isSensitiveOrBuildArtifact(normalized)) {
+                    if (guards.secretBlocklistEnabled && ZipArchiveImporter.isSensitiveOrBuildArtifact(normalized)) {
                         blocked.add(normalized)
                         continue
                     }
@@ -208,7 +209,7 @@ fun CommitShipViewModel.confirmSingleFiles(entries: List<PendingSingleFile>) {
                     )
                     map[staged.path] = staged
                 }
-                val secrets = SecretContentScanner.scanAll(map)
+                val secrets = if (guards.secretBlocklistEnabled) SecretContentScanner.scanAll(map) else emptyMap()
                 Triple(map, blocked, secrets)
             }
             if (_uiState.value.selectedRepo?.fullName != targetRepoFullName ||

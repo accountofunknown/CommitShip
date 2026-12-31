@@ -15,6 +15,13 @@ enum class ThemePreference {
 }
 
 @Serializable
+data class SafetyGuardPreferences(
+    val secretBlocklistEnabled: Boolean = true,
+    val staleEditGuardEnabled: Boolean = true,
+    val preserveExecutableMode: Boolean = true,
+)
+
+@Serializable
 data class RepoDefaults(
     val targetBranch: String = "main",
     val syncModeName: String = SyncMode.UPDATE_ONLY.name,
@@ -48,6 +55,16 @@ class RepoPreferencesStore(context: Context) {
         prefs.edit().putString(KEY_THEME, pref.name).apply()
     }
 
+    fun getSafetyGuards(): SafetyGuardPreferences {
+        val raw = prefs.getString(KEY_SAFETY_GUARDS, null) ?: return SafetyGuardPreferences()
+        return runCatching { json.decodeFromString<SafetyGuardPreferences>(raw) }
+            .getOrDefault(SafetyGuardPreferences())
+    }
+
+    fun setSafetyGuards(guards: SafetyGuardPreferences) {
+        prefs.edit().putString(KEY_SAFETY_GUARDS, json.encodeToString(guards)).apply()
+    }
+
     fun getRepoDefaults(repoFullName: String, fallbackBranch: String = "main"): RepoDefaults {
         val raw = prefs.getString("$KEY_REPO_PREFIX$repoFullName", null)
         if (raw == null) {
@@ -66,6 +83,7 @@ class RepoPreferencesStore(context: Context) {
     companion object {
         private const val PREFS_NAME = "commitship_repo_prefs"
         private const val KEY_THEME = "theme_pref"
+        private const val KEY_SAFETY_GUARDS = "safety_guards"
         private const val KEY_REPO_PREFIX = "repo_defaults_"
     }
 }

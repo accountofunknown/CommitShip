@@ -65,6 +65,11 @@ class GitHubHubController(
 
     fun refreshActiveSection() {
         when (_state.value.activeSection) {
+            HubSection.ACTIONS_CI -> {
+                onRefreshReleasesAndCi()
+                refreshWorkflows()
+            }
+            HubSection.RELEASES_TAGS -> onRefreshReleasesAndCi()
             HubSection.BRANCHES_COMMITS -> onRefreshBranchesAndTree()
             HubSection.PULL_REQUESTS -> refreshPullRequests()
             HubSection.ISSUES -> refreshIssues()

@@ -1,7 +1,9 @@
 package io.commitship.app.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -12,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.commitship.app.data.ThemePreference
 
@@ -25,95 +28,117 @@ data class SemanticDiffColors(
     val modeBadgeBg: Color,
     val modeBadgeFg: Color,
     val ciPass: Color,
+    val ciPassBg: Color,
     val ciFail: Color,
+    val ciFailBg: Color,
     val ciRunning: Color,
+    val ciRunningBg: Color,
     val ciNeutral: Color,
 )
 
 private val LightDiffColors = SemanticDiffColors(
-    addedBg = Color(0xFFDCFCE7),
-    addedFg = Color(0xFF166534),
-    modifiedBg = Color(0xFFFEF3C7),
-    modifiedFg = Color(0xFF92400E),
-    deletedBg = Color(0xFFFEE2E2),
-    deletedFg = Color(0xFF991B1B),
-    modeBadgeBg = Color(0xFFE0E7FF),
-    modeBadgeFg = Color(0xFF3730A3),
-    ciPass = Color(0xFF16A34A),
-    ciFail = Color(0xFFDC2626),
-    ciRunning = Color(0xFFD97706),
-    ciNeutral = Color(0xFF64748B),
+    addedBg = Color(0xFFDAFBE1),
+    addedFg = Color(0xFF1A7F37),
+    modifiedBg = Color(0xFFFFF8C5),
+    modifiedFg = Color(0xFF9A6700),
+    deletedBg = Color(0xFFFFEBE9),
+    deletedFg = Color(0xFFCF222E),
+    modeBadgeBg = Color(0xFFDAE3EF),
+    modeBadgeFg = Color(0xFF0041A2),
+    ciPass = Color(0xFF1A7F37),
+    ciPassBg = Color(0xFFDAFBE1),
+    ciFail = Color(0xFFCF222E),
+    ciFailBg = Color(0xFFFFEBE9),
+    ciRunning = Color(0xFF9A6700),
+    ciRunningBg = Color(0xFFFFF8C5),
+    ciNeutral = Color(0xFF565F69),
 )
 
 private val DarkDiffColors = SemanticDiffColors(
-    addedBg = Color(0xFF064E3B),
-    addedFg = Color(0xFF6EE7B7),
-    modifiedBg = Color(0xFF451A03),
-    modifiedFg = Color(0xFFFCD34D),
-    deletedBg = Color(0xFF450A0A),
-    deletedFg = Color(0xFFFCA5A5),
-    modeBadgeBg = Color(0xFF1E1B4B),
-    modeBadgeFg = Color(0xFFA5B4FC),
-    ciPass = Color(0xFF34D399),
-    ciFail = Color(0xFFF87171),
-    ciRunning = Color(0xFFFBBF24),
-    ciNeutral = Color(0xFF94A3B8),
+    addedBg = Color(0xFFDAFBE1),
+    addedFg = Color(0xFF1A7F37),
+    modifiedBg = Color(0xFFFFF8C5),
+    modifiedFg = Color(0xFF9A6700),
+    deletedBg = Color(0xFFFFEBE9),
+    deletedFg = Color(0xFFCF222E),
+    modeBadgeBg = Color(0xFF414A54),
+    modeBadgeFg = Color(0xFFB2C5FF),
+    ciPass = Color(0xFF1A7F37),
+    ciPassBg = Color(0xFFDAFBE1),
+    ciFail = Color(0xFFCF222E),
+    ciFailBg = Color(0xFFFFEBE9),
+    ciRunning = Color(0xFF9A6700),
+    ciRunningBg = Color(0xFFFFF8C5),
+    ciNeutral = Color(0xFF8D909F),
 )
 
 val LocalDiffColors = staticCompositionLocalOf { LightDiffColors }
 
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF059669),
+    primary = Color(0xFF0041A2),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD1FAE5),
-    onPrimaryContainer = Color(0xFF064E3B),
-    secondary = Color(0xFF334155),
+    primaryContainer = Color(0xFFDAE3EF),
+    onPrimaryContainer = Color(0xFF0041A2),
+    secondary = Color(0xFF565F69),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE2E8F0),
-    onSecondaryContainer = Color(0xFF0F172A),
-    tertiary = Color(0xFF0284C7),
+    secondaryContainer = Color(0xFFDAE3EF),
+    onSecondaryContainer = Color(0xFF141C25),
+    tertiary = Color(0xFF940016),
     onTertiary = Color(0xFFFFFFFF),
-    background = Color(0xFFF8FAFC),
-    onBackground = Color(0xFF0F172A),
+    tertiaryContainer = Color(0xFFFFEBE9),
+    onTertiaryContainer = Color(0xFF940016),
+    background = Color(0xFFF8F9FB),
+    onBackground = Color(0xFF191C1E),
     surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFF1F5F9),
-    onSurfaceVariant = Color(0xFF475569),
-    outline = Color(0xFFCBD5E1),
-    error = Color(0xFFDC2626),
+    onSurface = Color(0xFF191C1E),
+    surfaceVariant = Color(0xFFF2F4F6),
+    onSurfaceVariant = Color(0xFF424654),
+    outline = Color(0xFF737785),
+    outlineVariant = Color(0xFFC3C6D6),
+    inverseSurface = Color(0xFF2D3133),
+    inverseOnSurface = Color(0xFFEFF1F3),
+    inversePrimary = Color(0xFFB2C5FF),
+    error = Color(0xFFBA1A1A),
     onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFEE2E2),
-    onErrorContainer = Color(0xFF7F1D1D),
+    errorContainer = Color(0xFFFFDAD6),
+    onErrorContainer = Color(0xFF93000A),
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFF34D399),
-    onPrimary = Color(0xFF022C22),
-    primaryContainer = Color(0xFF065F46),
-    onPrimaryContainer = Color(0xFFD1FAE5),
-    secondary = Color(0xFF94A3B8),
-    onSecondary = Color(0xFF0F172A),
-    secondaryContainer = Color(0xFF1E293B),
-    onSecondaryContainer = Color(0xFFE2E8F0),
-    tertiary = Color(0xFF38BDF8),
-    onTertiary = Color(0xFF082F49),
-    background = Color(0xFF0B1120),
-    onBackground = Color(0xFFF1F5F9),
-    surface = Color(0xFF111827),
-    onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = Color(0xFF1E293B),
-    onSurfaceVariant = Color(0xFF94A3B8),
-    outline = Color(0xFF334155),
-    error = Color(0xFFF87171),
-    onError = Color(0xFF450A0A),
-    errorContainer = Color(0xFF7F1D1D),
-    onErrorContainer = Color(0xFFFEE2E2),
+    primary = Color(0xFFB2C5FF),
+    onPrimary = Color(0xFF002B72),
+    primaryContainer = Color(0xFF27364F),
+    onPrimaryContainer = Color(0xFFCED9FF),
+    secondary = Color(0xFFBEC7D3),
+    onSecondary = Color(0xFF28313A),
+    secondaryContainer = Color(0xFF414A54),
+    onSecondaryContainer = Color(0xFFDAE3EF),
+    tertiary = Color(0xFFFFB3AE),
+    onTertiary = Color(0xFF68000C),
+    tertiaryContainer = Color(0xFF93000A),
+    onTertiaryContainer = Color(0xFFFFCECB),
+    background = Color(0xFF101415),
+    onBackground = Color(0xFFE0E3E5),
+    surface = Color(0xFF191C1E),
+    onSurface = Color(0xFFE0E3E5),
+    surfaceVariant = Color(0xFF1D2022),
+    onSurfaceVariant = Color(0xFFC3C6D6),
+    outline = Color(0xFF8D909F),
+    outlineVariant = Color(0xFF424654),
+    inverseSurface = Color(0xFFE0E3E5),
+    inverseOnSurface = Color(0xFF2D3133),
+    inversePrimary = Color(0xFF0856CF),
+    error = Color(0xFFFFB4AB),
+    onError = Color(0xFF690005),
+    errorContainer = Color(0xFF93000A),
+    onErrorContainer = Color(0xFFFFDAD6),
 )
 
 val MonoCodeStyle = TextStyle(
     fontFamily = FontFamily.Monospace,
+    fontWeight = FontWeight.Medium,
     fontSize = 12.sp,
-    lineHeight = 18.sp,
+    lineHeight = 16.sp,
 )
 
 val MonoPathStyle = TextStyle(
@@ -123,25 +148,61 @@ val MonoPathStyle = TextStyle(
     lineHeight = 18.sp,
 )
 
+private val AppShapes = Shapes(
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(6.dp),
+    medium = RoundedCornerShape(10.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(24.dp),
+)
+
 private val AppTypography = Typography(
-    titleLarge = TextStyle(
+    headlineSmall = TextStyle(
         fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.25).sp,
+    ),
+    titleLarge = TextStyle(
+        fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
         lineHeight = 26.sp,
+        letterSpacing = (-0.15).sp,
     ),
     titleMedium = TextStyle(
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 22.sp,
     ),
+    titleSmall = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 18.sp,
+    ),
     bodyMedium = TextStyle(
+        fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 20.sp,
+    ),
+    bodySmall = TextStyle(
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+    ),
+    labelLarge = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 18.sp,
     ),
     labelMedium = TextStyle(
         fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
         lineHeight = 16.sp,
+    ),
+    labelSmall = TextStyle(
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
     ),
 )
 
@@ -162,6 +223,7 @@ fun CommitShipTheme(
         MaterialTheme(
             colorScheme = if (isDark) DarkColors else LightColors,
             typography = AppTypography,
+            shapes = AppShapes,
             content = content,
         )
     }

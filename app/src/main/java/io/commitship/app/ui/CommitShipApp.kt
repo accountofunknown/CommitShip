@@ -2,36 +2,41 @@ package io.commitship.app.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Difference
 import androidx.compose.material.icons.filled.FolderCopy
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -39,20 +44,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.commitship.app.data.ThemePreference
+import androidx.compose.ui.platform.LocalContext
 import io.commitship.app.ui.screens.CommitPushSheet
 import io.commitship.app.ui.screens.DiffViewerSheet
 import io.commitship.app.ui.screens.EditorScreen
 import io.commitship.app.ui.screens.GitHubHubScreen
 import io.commitship.app.ui.screens.NotificationsSheet
-import io.commitship.app.ui.screens.WorkflowRunDetailSheet
-import io.commitship.app.ui.screens.ReleasesCiScreen
 import io.commitship.app.ui.screens.ReposScreen
 import io.commitship.app.ui.screens.SettingsAuthScreen
 import io.commitship.app.ui.screens.StageDiffScreen
+import io.commitship.app.ui.screens.WorkflowRunDetailSheet
+import io.commitship.app.ui.theme.LocalDiffColors
+import io.commitship.app.ui.theme.MonoCodeStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,6 +70,7 @@ fun CommitShipApp(
     val snackbarHostState = remember { SnackbarHostState() }
     val hubState by viewModel.hub.state.collectAsState()
     val context = LocalContext.current
+    val diffColors = LocalDiffColors.current
 
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
@@ -88,6 +96,8 @@ fun CommitShipApp(
             uiState = uiState,
             onSignIn = viewModel::signInWithToken,
             onSignOut = viewModel::signOut,
+            onSelectTheme = viewModel::setThemePreference,
+            onUpdateSafetyGuards = viewModel::updateSafetyGuards,
             onSaveRepoRules = viewModel::updateRepoRules,
             onBack = if (uiState.hasToken) {
                 { viewModel.openSettings(false) }
@@ -99,109 +109,135 @@ fun CommitShipApp(
     }
 
     val hideChrome = uiState.zenMode && uiState.activeTab == AppTab.EDITOR && uiState.editorSession != null
+    val showGlobalTopBar = !hideChrome && uiState.activeTab != AppTab.STAGE_DIFF
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            if (!hideChrome) {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "CommitShip",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        uiState.currentUser?.let { user ->
-                            Spacer(Modifier.width(8.dp))
-                            Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                shape = MaterialTheme.shapes.small,
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+            if (showGlobalTopBar) {
+                Column {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            titleContentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        title = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primary,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.size(34.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.VerifiedUser,
-                                        contentDescription = "Authenticated",
-                                        modifier = Modifier.size(14.dp),
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    )
-                                    Spacer(Modifier.width(4.dp))
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.RocketLaunch,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column {
                                     Text(
-                                        text = "@${user.login}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        text = "CommitShip",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
                                         maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
+                                    uiState.currentUser?.let { user ->
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Default.VerifiedUser,
+                                                contentDescription = "Authenticated",
+                                                modifier = Modifier.size(12.dp),
+                                                tint = MaterialTheme.colorScheme.primary,
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                text = "@${user.login}",
+                                                style = MonoCodeStyle,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
                                 }
                             }
-                        }
-                    }
-                },
-                actions = {
-                    if (uiState.hasToken) {
-                        IconButton(onClick = { viewModel.hub.openNotifications(true) }) {
-                            Icon(
-                                imageVector = Icons.Default.Notifications,
-                                contentDescription = "GitHub notifications",
-                            )
-                        }
-                    }
-                    IconButton(onClick = viewModel::cycleTheme) {
-                        Icon(
-                            imageVector = if (uiState.themePreference == ThemePreference.DARK) {
-                                Icons.Default.LightMode
-                            } else {
-                                Icons.Default.DarkMode
-                            },
-                            contentDescription = "Toggle theme",
-                        )
-                    }
-                    IconButton(onClick = { viewModel.openSettings(true) }) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = "Settings and GitHub token",
-                        )
-                    }
-                },
-            )
+                        },
+                        actions = {
+                            if (uiState.hasToken) {
+                                IconButton(onClick = { viewModel.hub.openNotifications(true) }) {
+                                    Box {
+                                        Icon(
+                                            imageVector = Icons.Default.Notifications,
+                                            contentDescription = "GitHub notifications",
+                                        )
+                                        if (hubState.unreadNotificationCount > 0) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .align(Alignment.TopEnd)
+                                                    .offset(x = 1.dp, y = (-1).dp)
+                                                    .clip(CircleShape)
+                                                    .background(diffColors.ciFail),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            IconButton(onClick = { viewModel.openSettings(true) }) {
+                                Icon(
+                                    imageVector = Icons.Default.Settings,
+                                    contentDescription = "Settings and GitHub token",
+                                )
+                            }
+                        },
+                    )
+                    HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                }
             }
         },
         bottomBar = {
             if (!hideChrome) {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = uiState.activeTab == AppTab.REPOS,
-                    onClick = { viewModel.setActiveTab(AppTab.REPOS) },
-                    icon = { Icon(Icons.Default.FolderCopy, contentDescription = null) },
-                    label = { Text("Repos") },
-                )
-                NavigationBarItem(
-                    selected = uiState.activeTab == AppTab.EDITOR,
-                    onClick = { viewModel.setActiveTab(AppTab.EDITOR) },
-                    icon = { Icon(Icons.Default.Code, contentDescription = null) },
-                    label = { Text("Editor") },
-                )
-                NavigationBarItem(
-                    selected = uiState.activeTab == AppTab.STAGE_DIFF,
-                    onClick = { viewModel.setActiveTab(AppTab.STAGE_DIFF) },
-                    icon = { Icon(Icons.Default.Difference, contentDescription = null) },
-                    label = { Text("Stage") },
-                )
-                NavigationBarItem(
-                    selected = uiState.activeTab == AppTab.HUB,
-                    onClick = { viewModel.setActiveTab(AppTab.HUB) },
-                    icon = { Icon(Icons.Default.Hub, contentDescription = null) },
-                    label = { Text("Hub") },
-                )
-                NavigationBarItem(
-                    selected = uiState.activeTab == AppTab.RELEASES_CI,
-                    onClick = { viewModel.setActiveTab(AppTab.RELEASES_CI) },
-                    icon = { Icon(Icons.Default.RocketLaunch, contentDescription = null) },
-                    label = { Text("CI") },
-                )
-            }
+                Column {
+                    HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 0.dp,
+                    ) {
+                        val navColors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        NavigationBarItem(
+                            selected = uiState.activeTab == AppTab.REPOS || uiState.activeTab == AppTab.STAGE_DIFF,
+                            onClick = { viewModel.setActiveTab(AppTab.REPOS) },
+                            icon = { Icon(Icons.Default.FolderCopy, contentDescription = null) },
+                            label = { Text("Workspace") },
+                            colors = navColors,
+                        )
+                        NavigationBarItem(
+                            selected = uiState.activeTab == AppTab.EDITOR,
+                            onClick = { viewModel.setActiveTab(AppTab.EDITOR) },
+                            icon = { Icon(Icons.Default.Code, contentDescription = null) },
+                            label = { Text("Editor") },
+                            colors = navColors,
+                        )
+                        NavigationBarItem(
+                            selected = uiState.activeTab == AppTab.HUB || uiState.activeTab == AppTab.RELEASES_CI,
+                            onClick = { viewModel.setActiveTab(AppTab.HUB) },
+                            icon = { Icon(Icons.Default.Hub, contentDescription = null) },
+                            label = { Text("GitHub") },
+                            colors = navColors,
+                        )
+                    }
+                }
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -217,6 +253,13 @@ fun CommitShipApp(
                     onSearchChange = viewModel::updateRepoSearch,
                     onRefresh = viewModel::refreshAccountAndRepos,
                     onSelectRepo = viewModel::selectRepo,
+                    onSelectBranch = viewModel::selectBranch,
+                    onOpenStageCommit = { viewModel.setActiveTab(AppTab.STAGE_DIFF) },
+                    onOpenEditor = { viewModel.setActiveTab(AppTab.EDITOR) },
+                    onOpenCi = {
+                        viewModel.hub.setSection(HubSection.ACTIONS_CI)
+                        viewModel.setActiveTab(AppTab.HUB)
+                    },
                     onCreateRepo = viewModel.hub::createRepository,
                 )
                 AppTab.EDITOR -> EditorScreen(
@@ -235,6 +278,7 @@ fun CommitShipApp(
                 )
                 AppTab.STAGE_DIFF -> StageDiffScreen(
                     uiState = uiState,
+                    onBack = { viewModel.setActiveTab(AppTab.REPOS) },
                     onSelectBranch = viewModel::selectBranch,
                     onRefreshTree = viewModel::refreshRemoteTree,
                     onImportZip = { uri -> viewModel.importZipFromUri(uri) },
@@ -250,7 +294,7 @@ fun CommitShipApp(
                     onOpenCommitSheet = viewModel::openCommitSheet,
                     onOpenSettings = { viewModel.openSettings(true) },
                 )
-                AppTab.HUB -> GitHubHubScreen(
+                AppTab.HUB, AppTab.RELEASES_CI -> GitHubHubScreen(
                     uiState = uiState,
                     hubState = hubState,
                     hub = viewModel.hub,
@@ -259,18 +303,10 @@ fun CommitShipApp(
                         viewModel.openFileInEditor(path)
                         viewModel.setActiveTab(AppTab.EDITOR)
                     },
-                    onOpenUrl = openUrl,
-                )
-                AppTab.RELEASES_CI -> ReleasesCiScreen(
-                    uiState = uiState,
-                    workflows = hubState.workflows,
-                    onRefresh = {
+                    onRefreshCiAndReleases = {
                         viewModel.refreshReleasesAndCi()
                         viewModel.hub.refreshWorkflows()
                     },
-                    onDispatchWorkflow = viewModel.hub::dispatchWorkflow,
-                    onInspectRun = viewModel.hub::openRunInspector,
-                    onDeleteRelease = viewModel.hub::deleteRelease,
                     onCreateTagRelease = viewModel::createTagAndRelease,
                     onOpenUrl = openUrl,
                 )
@@ -320,7 +356,8 @@ fun CommitShipApp(
             onOpenUrl = openUrl,
             onWatchCi = {
                 viewModel.closeCommitSheet()
-                viewModel.setActiveTab(AppTab.RELEASES_CI)
+                viewModel.hub.setSection(HubSection.ACTIONS_CI)
+                viewModel.setActiveTab(AppTab.HUB)
             },
         )
     }

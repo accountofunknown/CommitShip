@@ -1,6 +1,6 @@
 package io.commitship.app.ui.screens
 
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,21 +9,26 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import io.commitship.app.ui.theme.MonoCodeStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +50,15 @@ fun GitHubHubScreen(
     hub: GitHubHubController,
     onSelectBranch: (String) -> Unit,
     onOpenFileInEditor: (String) -> Unit = {},
+    onRefreshCiAndReleases: () -> Unit = {},
+    onCreateTagRelease: (
+        tagName: String,
+        title: String,
+        notes: String,
+        createRelease: Boolean,
+        draft: Boolean,
+        prerelease: Boolean,
+    ) -> Unit = { _, _, _, _, _, _ -> },
     onOpenUrl: (String) -> Unit,
 ) {
     val repo = uiState.selectedRepo
@@ -67,29 +81,73 @@ fun GitHubHubScreen(
     var showCreateIssueDialog by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Section switcher + Refresh
+        // Stitch GitHub Hub header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "GitHub Hub",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = repo.fullName,
+                    style = MonoCodeStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Surface(
+                onClick = { hub.refreshActiveSection() },
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.size(38.dp),
             ) {
-                HubSection.entries.forEach { section ->
-                    FilterChip(
-                        selected = hubState.activeSection == section,
-                        onClick = { hub.setSection(section) },
-                        label = { Text(section.label) },
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = "Refresh",
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
-            IconButton(onClick = { hub.refreshActiveSection() }) {
-                Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+        }
+
+        // Pill section switcher with live counts
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            HubSection.entries.forEach { section ->
+                val selected = hubState.activeSection == section
+                val pillLabel = when (section) {
+                    HubSection.PULL_REQUESTS -> if (hubState.pullRequests.isNotEmpty()) "PRs (${hubState.pullRequests.size})" else "PRs"
+                    HubSection.ISSUES -> if (hubState.issues.isNotEmpty()) "Issues (${hubState.issues.size})" else "Issues"
+                    else -> section.label
+                }
+                Surface(
+                    onClick = { hub.setSection(section) },
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                    shape = CircleShape,
+                    border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Text(
+                        text = pillLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    )
+                }
             }
         }
 
@@ -98,6 +156,23 @@ fun GitHubHubScreen(
         }
 
         when (hubState.activeSection) {
+            HubSection.ACTIONS_CI -> ActionsCiPane(
+                uiState = uiState,
+                workflows = hubState.workflows,
+                onRefresh = onRefreshCiAndReleases,
+                onDispatchWorkflow = hub::dispatchWorkflow,
+                onInspectRun = hub::openRunInspector,
+                onRerunRun = hub::rerunWorkflowRun,
+                onCancelRun = hub::cancelWorkflowRun,
+                onOpenUrl = onOpenUrl,
+            )
+            HubSection.RELEASES_TAGS -> ReleasesTagsPane(
+                uiState = uiState,
+                onRefresh = onRefreshCiAndReleases,
+                onDeleteRelease = hub::deleteRelease,
+                onCreateTagRelease = onCreateTagRelease,
+                onOpenUrl = onOpenUrl,
+            )
             HubSection.BRANCHES_COMMITS -> GitBranchesCommitsPane(
                 uiState = uiState,
                 hubState = hubState,

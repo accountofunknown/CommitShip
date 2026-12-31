@@ -59,7 +59,11 @@ object StagingStateReducer {
             .filter { it.type == "blob" }
             .associate { it.path to it.sha }
         val baseShas = importResult.files.keys.associateWith { path -> remoteShaByPath[path] }
-        val secretFindings = SecretContentScanner.scanAll(importResult.files)
+        val secretFindings = if (state.safetyGuards.secretBlocklistEnabled) {
+            SecretContentScanner.scanAll(importResult.files)
+        } else {
+            emptyMap()
+        }
         val combinedSkipped = (importResult.skippedSensitivePaths + importResult.skippedGitIgnorePaths).distinct()
 
         val snackbarParts = mutableListOf<String>()
@@ -114,8 +118,16 @@ object StagingStateReducer {
         }
         val mergedFiles = state.stagedFiles + (path to stagedFile)
         val mergedBaseShas = state.stagedBaseShas + (path to baseShaForPath)
-        val detectedStale = StaleEditDetector.detectStalePaths(mergedBaseShas, state.remoteTree)
-        val secretLabel = SecretContentScanner.scanFile(stagedFile)
+        val detectedStale = if (state.safetyGuards.staleEditGuardEnabled) {
+            StaleEditDetector.detectStalePaths(mergedBaseShas, state.remoteTree)
+        } else {
+            emptySet()
+        }
+        val secretLabel = if (state.safetyGuards.secretBlocklistEnabled) {
+            SecretContentScanner.scanFile(stagedFile)
+        } else {
+            null
+        }
         val updatedSecrets = if (secretLabel != null) {
             state.secretContentFindings + (path to secretLabel)
         } else {
@@ -188,7 +200,11 @@ object StagingStateReducer {
             else -> remoteEntry.sha
         }
         val mergedBaseShas = state.stagedBaseShas + (path to baseShaForPath)
-        val detectedStale = StaleEditDetector.detectStalePaths(mergedBaseShas, state.remoteTree)
+        val detectedStale = if (state.safetyGuards.staleEditGuardEnabled) {
+            StaleEditDetector.detectStalePaths(mergedBaseShas, state.remoteTree)
+        } else {
+            emptySet()
+        }
         val isPathStale = path in detectedStale
         val updatedExcluded = if (isPathStale) state.excludedPaths + path else state.excludedPaths
 
@@ -257,7 +273,7 @@ object StagingStateReducer {
             syncMode = effectiveSyncMode(state),
             managedFolders = state.repoDefaults.managedFolders,
             protectedPaths = effectiveProtected,
-            executableRules = state.repoDefaults.executableRules,
+            executableRules = if (state.safetyGuards.preserveExecutableMode) state.repoDefaults.executableRules else emptyList(),
         )
         val rawResult = TreeDiffEngine.computeDiff(
             localFiles = state.stagedFiles,

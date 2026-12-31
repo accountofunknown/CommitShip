@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.commitship.app.data.DraftSaveResult
 import io.commitship.app.data.RepoPreferencesStore
+import io.commitship.app.data.SafetyGuardPreferences
 import io.commitship.app.data.StagingDraftStore
 import io.commitship.app.data.ThemePreference
 import io.commitship.app.security.SecureTokenStore
@@ -64,6 +65,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
     internal val _uiState = MutableStateFlow(
         CommitShipUiState(
             themePreference = prefsStore.getThemePreference(),
+            safetyGuards = prefsStore.getSafetyGuards(),
             hasToken = initiallyHasToken,
             showSettingsAuth = !initiallyHasToken,
         )
@@ -94,8 +96,35 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
             ThemePreference.DARK -> ThemePreference.LIGHT
             ThemePreference.LIGHT -> ThemePreference.SYSTEM
         }
-        prefsStore.setThemePreference(next)
-        _uiState.update { it.copy(themePreference = next) }
+        setThemePreference(next)
+    }
+
+    fun setThemePreference(pref: ThemePreference) {
+        prefsStore.setThemePreference(pref)
+        _uiState.update { it.copy(themePreference = pref) }
+    }
+
+    fun updateSafetyGuards(guards: SafetyGuardPreferences) {
+        prefsStore.setSafetyGuards(guards)
+        _uiState.update { current ->
+            val updatedSecrets = if (guards.secretBlocklistEnabled) {
+                SecretContentScanner.scanAll(current.stagedFiles)
+            } else {
+                emptyMap()
+            }
+            val updatedStale = if (guards.staleEditGuardEnabled) {
+                StaleEditDetector.detectStalePaths(current.stagedBaseShas, current.remoteTree)
+            } else {
+                emptySet()
+            }
+            StagingStateReducer.recomputeDiff(
+                current.copy(
+                    safetyGuards = guards,
+                    secretContentFindings = updatedSecrets,
+                    stalePaths = updatedStale,
+                )
+            )
+        }
     }
 
     fun setActiveTab(tab: AppTab) {
@@ -256,7 +285,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 remoteTree = emptyList(),
                 remoteTreeTruncated = false,
                 repoDefaults = defaults,
-                activeTab = AppTab.STAGE_DIFF,
+                activeTab = AppTab.REPOS,
                 stagingOrigin = StagingOrigin.NONE,
                 pruneArmedForZip = false,
                 stagedFiles = emptyMap(),
@@ -462,7 +491,11 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
             return
         }
         val currentBaseShas = _uiState.value.stagedBaseShas
-        val detectedStale = StaleEditDetector.detectStalePaths(currentBaseShas, snapshot.entries)
+        val detectedStale = if (_uiState.value.safetyGuards.staleEditGuardEnabled) {
+            StaleEditDetector.detectStalePaths(currentBaseShas, snapshot.entries)
+        } else {
+            emptySet()
+        }
         _uiState.update {
             StagingStateReducer.recomputeDiff(
                 it.copy(
@@ -808,9 +841,13 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
             if (_uiState.value.stagedFiles.isNotEmpty() || _uiState.value.explicitDeletions.isNotEmpty()) {
                 return@launch
             }
-            val secretFindings = SecretContentScanner.scanAll(restored.stagedFiles)
+            val secretFindings = if (_uiState.value.safetyGuards.secretBlocklistEnabled) {
+                SecretContentScanner.scanAll(restored.stagedFiles)
+            } else {
+                emptyMap()
+            }
             _uiState.update { current ->
-                val detectedStale = if (current.remoteTree.isNotEmpty()) {
+                val detectedStale = if (current.safetyGuards.staleEditGuardEnabled && current.remoteTree.isNotEmpty()) {
                     StaleEditDetector.detectStalePaths(restored.stagedBaseShas, current.remoteTree)
                 } else {
                     emptySet()

@@ -2,6 +2,7 @@ package io.commitship.app.ui
 
 import android.net.Uri
 import io.commitship.app.data.RepoDefaults
+import io.commitship.app.data.SafetyGuardPreferences
 import io.commitship.app.data.ThemePreference
 import io.commitship.core.git.FileDiffItem
 import io.commitship.core.git.RemoteTreeEntry
@@ -75,6 +76,7 @@ data class CommitSheetState(
 
 data class CommitShipUiState(
     val themePreference: ThemePreference = ThemePreference.SYSTEM,
+    val safetyGuards: SafetyGuardPreferences = SafetyGuardPreferences(),
     val activeTab: AppTab = AppTab.REPOS,
     val showSettingsAuth: Boolean = false,
     val hasToken: Boolean = false,

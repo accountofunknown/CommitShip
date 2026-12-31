@@ -18,9 +18,11 @@ import io.commitship.core.github.WorkflowJobItem
 import io.commitship.core.github.WorkflowRun
 
 enum class HubSection(val label: String) {
-    BRANCHES_COMMITS("Git"),
+    ACTIONS_CI("Actions & CI"),
     PULL_REQUESTS("PRs"),
     ISSUES("Issues"),
+    BRANCHES_COMMITS("Branches"),
+    RELEASES_TAGS("Releases"),
     DISCUSSIONS("Discussions"),
     CODE_SEARCH("Search"),
     REPO_TEAM("Repo"),
@@ -50,7 +52,7 @@ data class WorkflowRunInspectorState(
 )
 
 data class GitHubHubState(
-    val activeSection: HubSection = HubSection.BRANCHES_COMMITS,
+    val activeSection: HubSection = HubSection.ACTIONS_CI,
     val loading: Boolean = false,
     val actionBusy: Boolean = false,
     // Pull Requests

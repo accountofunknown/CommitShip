@@ -4,7 +4,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.ui.text.font.FontWeight
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -74,9 +83,11 @@ import io.commitship.core.git.FileDiffItem
 import io.commitship.core.git.SyncMode
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StageDiffScreen(
     uiState: CommitShipUiState,
+    onBack: () -> Unit,
     onSelectBranch: (String) -> Unit,
     onRefreshTree: () -> Unit,
     onImportZip: (Uri) -> Unit,
@@ -92,6 +103,7 @@ fun StageDiffScreen(
     onOpenCommitSheet: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    BackHandler(onBack = onBack)
     val repo = uiState.selectedRepo
     if (repo == null) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -126,7 +138,40 @@ fun StageDiffScreen(
         } ?: 0
     }
 
+    val diffColors = LocalDiffColors.current
     Column(modifier = Modifier.fillMaxSize()) {
+        TopAppBar(
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.surface,
+            ),
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Workspace")
+                }
+            },
+            title = {
+                Column {
+                    Text(
+                        text = "Stage & Commit",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "${repo.name} · ${uiState.selectedBranch}",
+                        style = MonoCodeStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            },
+            actions = {
+                IconButton(onClick = onRefreshTree) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Refresh remote tree")
+                }
+            },
+        )
+        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
         if (uiState.workspaceLoading) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
@@ -215,6 +260,43 @@ fun StageDiffScreen(
                                 text = "GitHub truncated this repository's recursive tree. Sync + Prune is disabled to protect untracked remote files.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (uiState.safetyGuards.secretBlocklistEnabled && uiState.secretContentFindings.isEmpty()) {
+                item {
+                    val skippedPreview = uiState.skippedSensitivePaths.take(2)
+                        .joinToString(" & ") { it.substringAfterLast('/') }
+                    val guardText = if (skippedPreview.isNotEmpty()) {
+                        "Secret guard active · Skipped $skippedPreview"
+                    } else {
+                        "Secret guard active · Scanning staged files"
+                    }
+                    Surface(
+                        color = diffColors.ciPassBg,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Shield,
+                                contentDescription = null,
+                                tint = diffColors.ciPass,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = guardText,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = diffColors.ciPass,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }

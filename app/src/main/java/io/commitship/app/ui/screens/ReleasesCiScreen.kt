@@ -384,7 +384,7 @@ fun ReleasesTagsPane(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "${release.tagName} · ${release.name.ifBlank { release.tagName }}",
+                                    text = "${release.tagName} · ${release.name?.ifBlank { null } ?: release.tagName}",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                 )
@@ -399,10 +399,11 @@ fun ReleasesTagsPane(
                                         color = MaterialTheme.colorScheme.primary,
                                     )
                                 }
-                                if (release.body.isNotBlank()) {
+                                val releaseBody = release.body?.trim().orEmpty()
+                                if (releaseBody.isNotEmpty()) {
                                     Spacer(Modifier.height(4.dp))
                                     Text(
-                                        text = release.body.trim(),
+                                        text = releaseBody,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 3,

@@ -224,7 +224,7 @@ fun ReposScreen(
                             text = if (uiState.repos.isEmpty()) {
                                 "No repositories loaded yet. Tap refresh or check your GitHub token."
                             } else {
-                                "No repositories match "${uiState.repoSearchQuery}""
+                                "No repositories match \"${uiState.repoSearchQuery}\""
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -322,7 +322,7 @@ private fun ActiveWorkspaceHeroCard(
     }
     val addedCount = changedItems.count { it.changeType == ChangeType.ADDED }
     val modifiedCount = changedItems.count {
-        it.changeType == ChangeType.MODIFIED || it.changeType == ChangeType.MODE_ONLY
+        it.changeType == ChangeType.MODIFIED || it.changeType == ChangeType.MODE_CHANGED
     }
     val deletedCount = changedItems.count { it.changeType == ChangeType.DELETED }
     val totalStaged = changedItems.size

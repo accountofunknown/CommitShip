@@ -89,16 +89,13 @@ fun SettingsAuthScreen(
     var showPermissionsGuide by remember { mutableStateOf(!uiState.hasToken) }
 
     var managedFoldersText by remember(uiState.selectedRepo?.fullName, uiState.repoDefaults) {
-        mutableStateOf(uiState.repoDefaults.managedFolders.joinToString("
-"))
+        mutableStateOf(uiState.repoDefaults.managedFolders.joinToString("\n"))
     }
     var protectedPathsText by remember(uiState.selectedRepo?.fullName, uiState.repoDefaults) {
-        mutableStateOf(uiState.repoDefaults.protectedPaths.joinToString("
-"))
+        mutableStateOf(uiState.repoDefaults.protectedPaths.joinToString("\n"))
     }
     var executableRulesText by remember(uiState.selectedRepo?.fullName, uiState.repoDefaults) {
-        mutableStateOf(uiState.repoDefaults.executableRules.joinToString("
-"))
+        mutableStateOf(uiState.repoDefaults.executableRules.joinToString("\n"))
     }
 
     val guards = uiState.safetyGuards
@@ -292,8 +289,7 @@ fun SettingsAuthScreen(
                                 if (showPermissionsGuide) {
                                     Spacer(Modifier.height(8.dp))
                                     Text(
-                                        text = "• Fine-Grained PAT: Contents (Read & Write), Workflows (Read & Write for .github/workflows/*), Pull requests (Read & Write), Actions (Read-only).
-• Classic PAT: repo + workflow scopes.",
+                                        text = "• Fine-Grained PAT: Contents (Read & Write), Workflows (Read & Write for .github/workflows/*), Pull requests (Read & Write), Actions (Read-only).\n• Classic PAT: repo + workflow scopes.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )

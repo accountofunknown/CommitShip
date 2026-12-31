@@ -332,6 +332,7 @@ fun CommitShipApp(
             inspector = inspector,
             onDismiss = viewModel.hub::closeRunInspector,
             onRerun = viewModel.hub::rerunWorkflowRun,
+            onRerunFailed = viewModel.hub::rerunFailedJobs,
             onCancel = viewModel.hub::cancelWorkflowRun,
             onOpenUrl = openUrl,
         )

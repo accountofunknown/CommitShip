@@ -342,6 +342,13 @@ class GitHubApiClient(
             executeAndDecode(req)
         }
 
+    internal suspend inline fun <reified Req, reified Res> deleteJson(url: String, payload: Req): Res =
+        withContext(Dispatchers.IO) {
+            val body = json.encodeToString(payload).toRequestBody(JSON_MEDIA_TYPE)
+            val req = Request.Builder().url(url).delete(body).build()
+            executeAndDecode(req)
+        }
+
     internal suspend fun sendNoContent(method: String, url: String, jsonBody: String? = null) =
         withContext(Dispatchers.IO) {
             val builder = Request.Builder().url(url)
@@ -409,7 +416,7 @@ class GitHubApiClient(
         const val ALLOWED_HOST = "api.github.com"
         const val BASE_URL = "https://$ALLOWED_HOST"
         private const val API_VERSION = "2022-11-28"
-        private const val USER_AGENT = "CommitShip/2.2.1 (Android; FOSS)"
+        private const val USER_AGENT = "CommitShip/2.3.0 (Android; FOSS)"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
         fun validateAllowedEndpoint(scheme: String, host: String) {

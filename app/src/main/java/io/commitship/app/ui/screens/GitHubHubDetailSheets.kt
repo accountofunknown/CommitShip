@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -136,6 +137,8 @@ internal fun PullRequestDetailSheet(
     onComment: (String) -> Unit,
     onReview: (event: String, body: String) -> Unit,
     onMerge: (method: String) -> Unit,
+    onUpdateBranch: () -> Unit = {},
+    onEditPr: (title: String, body: String) -> Unit = { _, _ -> },
     onChangeState: (String) -> Unit,
     onAddLabel: (String) -> Unit = {},
     onRemoveLabel: (String) -> Unit = {},
@@ -145,6 +148,7 @@ internal fun PullRequestDetailSheet(
     var commentText by rememberSaveable(pr.number) { mutableStateOf("") }
     var mergeMethod by rememberSaveable(pr.number) { mutableStateOf("squash") }
     var showMergeConfirm by remember(pr.number) { mutableStateOf(false) }
+    var showEditPrDialog by remember(pr.number) { mutableStateOf(false) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         LazyColumn(
@@ -161,8 +165,16 @@ internal fun PullRequestDetailSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("#${pr.number} ${pr.title}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    if (pr.htmlUrl.isNotBlank()) {
-                        TextButton(onClick = { onOpenUrl(pr.htmlUrl) }) { Text("GitHub") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = { showEditPrDialog = true },
+                            enabled = !detail.actionBusy,
+                        ) {
+                            Icon(Icons.Default.Edit, contentDescription = "Edit pull request", modifier = Modifier.size(18.dp))
+                        }
+                        if (pr.htmlUrl.isNotBlank()) {
+                            TextButton(onClick = { onOpenUrl(pr.htmlUrl) }) { Text("GitHub") }
+                        }
                     }
                 }
                 Text(
@@ -208,6 +220,10 @@ internal fun PullRequestDetailSheet(
                             onClick = { onReview("REQUEST_CHANGES", commentText.ifBlank { "Changes requested" }) },
                             enabled = !detail.actionBusy,
                         ) { Text("Request Changes") }
+                        OutlinedButton(
+                            onClick = onUpdateBranch,
+                            enabled = !detail.actionBusy,
+                        ) { Text("Update branch") }
                         OutlinedButton(
                             onClick = { onChangeState("closed") },
                             enabled = !detail.actionBusy,
@@ -305,6 +321,46 @@ internal fun PullRequestDetailSheet(
             },
         )
     }
+
+    if (showEditPrDialog) {
+        var editTitle by remember(pr.number, pr.title) { mutableStateOf(pr.title) }
+        var editBody by remember(pr.number, pr.body) { mutableStateOf(pr.body.orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { showEditPrDialog = false },
+            title = { Text("Edit Pull Request #${pr.number}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = editTitle,
+                        onValueChange = { editTitle = it },
+                        label = { Text("Title") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = editBody,
+                        onValueChange = { editBody = it },
+                        label = { Text("Description") },
+                        minLines = 3,
+                        maxLines = 6,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onEditPr(editTitle, editBody)
+                        showEditPrDialog = false
+                    },
+                    enabled = editTitle.isNotBlank() && !detail.actionBusy,
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditPrDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -312,8 +368,11 @@ internal fun PullRequestDetailSheet(
 internal fun IssueDetailSheet(
     detail: IssueDetailState,
     repoLabels: List<GitHubLabel> = emptyList(),
+    currentUserLogin: String? = null,
     onDismiss: () -> Unit,
     onComment: (String) -> Unit,
+    onEditIssue: (title: String, body: String) -> Unit = { _, _ -> },
+    onToggleSelfAssign: (login: String, currentlyAssigned: Boolean) -> Unit = { _, _ -> },
     onChangeState: (String) -> Unit,
     onAddLabel: (String) -> Unit = {},
     onRemoveLabel: (String) -> Unit = {},
@@ -321,6 +380,9 @@ internal fun IssueDetailSheet(
 ) {
     val issue = detail.issue
     var commentText by rememberSaveable(issue.number) { mutableStateOf("") }
+    var showEditIssueDialog by remember(issue.number) { mutableStateOf(false) }
+    val selfAssigned = !currentUserLogin.isNullOrBlank() &&
+        issue.assignees.any { it.login.equals(currentUserLogin, ignoreCase = true) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         LazyColumn(
@@ -337,8 +399,16 @@ internal fun IssueDetailSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("#${issue.number} ${issue.title}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    if (issue.htmlUrl.isNotBlank()) {
-                        TextButton(onClick = { onOpenUrl(issue.htmlUrl) }) { Text("GitHub") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = { showEditIssueDialog = true },
+                            enabled = !detail.actionBusy,
+                        ) {
+                            Icon(Icons.Default.Edit, contentDescription = "Edit issue", modifier = Modifier.size(18.dp))
+                        }
+                        if (issue.htmlUrl.isNotBlank()) {
+                            TextButton(onClick = { onOpenUrl(issue.htmlUrl) }) { Text("GitHub") }
+                        }
                     }
                 }
                 Text(
@@ -354,11 +424,34 @@ internal fun IssueDetailSheet(
                     Text(issueBody, style = MaterialTheme.typography.bodyMedium)
                 }
                 Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = { onChangeState(if (issue.state == "open") "closed" else "open") },
-                    enabled = !detail.actionBusy,
+                if (issue.assignees.isNotEmpty()) {
+                    Text(
+                        text = "Assignees: ${issue.assignees.joinToString(", ") { "@${it.login}" }}",
+                        style = MonoCodeStyle,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(if (issue.state == "open") "Close Issue" else "Reopen Issue")
+                    OutlinedButton(
+                        onClick = { onChangeState(if (issue.state == "open") "closed" else "open") },
+                        enabled = !detail.actionBusy,
+                    ) {
+                        Text(if (issue.state == "open") "Close Issue" else "Reopen Issue")
+                    }
+                    if (!currentUserLogin.isNullOrBlank()) {
+                        FilledTonalButton(
+                            onClick = { onToggleSelfAssign(currentUserLogin, selfAssigned) },
+                            enabled = !detail.actionBusy,
+                        ) {
+                            Text(if (selfAssigned) "Unassign me" else "Assign to me")
+                        }
+                    }
                 }
             }
 
@@ -404,6 +497,46 @@ internal fun IssueDetailSheet(
                 Spacer(Modifier.height(24.dp))
             }
         }
+    }
+
+    if (showEditIssueDialog) {
+        var editTitle by remember(issue.number, issue.title) { mutableStateOf(issue.title) }
+        var editBody by remember(issue.number, issue.body) { mutableStateOf(issue.body.orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { showEditIssueDialog = false },
+            title = { Text("Edit Issue #${issue.number}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = editTitle,
+                        onValueChange = { editTitle = it },
+                        label = { Text("Title") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = editBody,
+                        onValueChange = { editBody = it },
+                        label = { Text("Description") },
+                        minLines = 3,
+                        maxLines = 6,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onEditIssue(editTitle, editBody)
+                        showEditIssueDialog = false
+                    },
+                    enabled = editTitle.isNotBlank() && !detail.actionBusy,
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditIssueDialog = false }) { Text("Cancel") }
+            },
+        )
     }
 }
 

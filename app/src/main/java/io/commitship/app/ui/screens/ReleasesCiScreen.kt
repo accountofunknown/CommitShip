@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.Pending
 import androidx.compose.material.icons.filled.PlayArrow
@@ -54,6 +55,7 @@ import io.commitship.app.ui.CommitShipUiState
 import io.commitship.app.ui.components.formatRelativeTime
 import io.commitship.app.ui.theme.LocalDiffColors
 import io.commitship.app.ui.theme.MonoCodeStyle
+import io.commitship.core.github.GitHubRelease
 import io.commitship.core.github.RepoWorkflowItem
 import io.commitship.core.github.WorkflowRun
 
@@ -314,8 +316,18 @@ private fun StitchWorkflowRunCard(
 @Composable
 fun ReleasesTagsPane(
     uiState: CommitShipUiState,
+    actionBusy: Boolean = false,
     onRefresh: () -> Unit,
+    onUpdateRelease: (
+        releaseId: Long,
+        tagName: String,
+        title: String,
+        notes: String,
+        draft: Boolean,
+        prerelease: Boolean,
+    ) -> Unit = { _, _, _, _, _, _ -> },
     onDeleteRelease: (releaseId: Long, tagName: String) -> Unit,
+    onDeleteTag: (tagName: String) -> Unit = {},
     onCreateTagRelease: (
         tagName: String,
         title: String,
@@ -327,7 +339,9 @@ fun ReleasesTagsPane(
     onOpenUrl: (String) -> Unit,
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
+    var pendingEditRelease by remember { mutableStateOf<GitHubRelease?>(null) }
     var pendingDeleteRelease by remember { mutableStateOf<Pair<Long, String>?>(null) }
+    var pendingDeleteTag by remember { mutableStateOf<String?>(null) }
 
     PullToRefreshBox(
         isRefreshing = uiState.releasesLoading,
@@ -416,7 +430,17 @@ fun ReleasesTagsPane(
                                 }
                             }
                             IconButton(
+                                onClick = { pendingEditRelease = release },
+                                enabled = !actionBusy,
+                            ) {
+                                Icon(
+                                    Icons.Default.Edit,
+                                    contentDescription = "Edit release ${release.tagName}",
+                                )
+                            }
+                            IconButton(
                                 onClick = { pendingDeleteRelease = release.id to release.tagName },
+                                enabled = !actionBusy,
                             ) {
                                 Icon(
                                     Icons.Default.Delete,
@@ -465,6 +489,18 @@ fun ReleasesTagsPane(
                                 style = MonoCodeStyle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            IconButton(
+                                onClick = { pendingDeleteTag = tag.name },
+                                enabled = !actionBusy,
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = "Delete tag ${tag.name}",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -500,6 +536,86 @@ fun ReleasesTagsPane(
             },
         )
     }
+
+    pendingEditRelease?.let { rel ->
+        var editTitle by remember(rel.id) { mutableStateOf(rel.name.orEmpty()) }
+        var editNotes by remember(rel.id) { mutableStateOf(rel.body.orEmpty()) }
+        var editDraft by remember(rel.id) { mutableStateOf(rel.draft) }
+        var editPrerelease by remember(rel.id) { mutableStateOf(rel.prerelease) }
+        AlertDialog(
+            onDismissRequest = { pendingEditRelease = null },
+            title = { Text("Edit Release ${rel.tagName}") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = editTitle,
+                        onValueChange = { editTitle = it },
+                        label = { Text("Release title") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = editNotes,
+                        onValueChange = { editNotes = it },
+                        label = { Text("Release notes") },
+                        minLines = 3,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Draft")
+                        Switch(checked = editDraft, onCheckedChange = { editDraft = it })
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Pre-release")
+                        Switch(checked = editPrerelease, onCheckedChange = { editPrerelease = it })
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdateRelease(rel.id, rel.tagName, editTitle, editNotes, editDraft, editPrerelease)
+                        pendingEditRelease = null
+                    },
+                    enabled = !actionBusy,
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingEditRelease = null }) { Text("Cancel") }
+            },
+        )
+    }
+
+    pendingDeleteTag?.let { tagName ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteTag = null },
+            title = { Text("Delete Tag $tagName?") },
+            text = { Text("This permanently deletes the Git tag ref 'refs/tags/$tagName' on GitHub.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteTag(tagName)
+                        pendingDeleteTag = null
+                    },
+                    enabled = !actionBusy,
+                ) { Text("Delete Tag") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteTag = null }) { Text("Cancel") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -532,7 +648,7 @@ private fun CreateTagReleaseDialog(
                 OutlinedTextField(
                     value = tagName,
                     onValueChange = { tagName = it },
-                    label = { Text("Tag name (e.g. v2.2.0)") },
+                    label = { Text("Tag name (e.g. v2.3.0)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )

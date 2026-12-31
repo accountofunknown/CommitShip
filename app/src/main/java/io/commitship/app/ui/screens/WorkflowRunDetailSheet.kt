@@ -51,6 +51,7 @@ fun WorkflowRunDetailSheet(
     inspector: WorkflowRunInspectorState,
     onDismiss: () -> Unit,
     onRerun: (Long) -> Unit,
+    onRerunFailed: (Long) -> Unit = {},
     onCancel: (Long) -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
@@ -99,7 +100,17 @@ fun WorkflowRunDetailSheet(
                     ) {
                         Icon(Icons.Default.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Re-run")
+                        Text("Re-run all")
+                    }
+                    if (run.conclusion != "success") {
+                        OutlinedButton(
+                            onClick = { onRerunFailed(run.id) },
+                            enabled = !inspector.actionBusy,
+                        ) {
+                            Icon(Icons.Default.Replay, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Re-run failed")
+                        }
                     }
                 }
                 if (run.htmlUrl.isNotBlank()) {

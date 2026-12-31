@@ -80,6 +80,7 @@ data class GitHubHubState(
     // Repo Details & Collaborators
     val repoDetail: GitHubRepoDetail? = null,
     val isStarred: Boolean = false,
+    val isWatched: Boolean = false,
     val collaborators: List<RepoCollaborator> = emptyList(),
     val collaboratorsMessage: String? = null,
     // Git Compare & Commit Detail

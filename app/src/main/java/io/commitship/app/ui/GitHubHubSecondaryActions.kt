@@ -1,5 +1,7 @@
 package io.commitship.app.ui
 
+import io.commitship.core.github.GitHubExtendedApi
+import io.commitship.core.github.UpdateReleaseRequest
 import io.commitship.core.github.UpdateRepoRequest
 import io.commitship.core.github.WorkflowRun
 import kotlinx.coroutines.CancellationException
@@ -50,6 +52,12 @@ internal fun GitHubHubController.refreshRepoDetailsAndTeamImpl() {
                 if (e is CancellationException) throw e
                 false
             }
+            val watched = try {
+                extApi.isRepoWatched(repo.owner.login, repo.name)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                false
+            }
             var collabMsg: String? = null
             val collabs = try {
                 extApi.listCollaborators(repo.owner.login, repo.name)
@@ -64,6 +72,7 @@ internal fun GitHubHubController.refreshRepoDetailsAndTeamImpl() {
                     loading = false,
                     repoDetail = detail,
                     isStarred = starred,
+                    isWatched = watched,
                     collaborators = collabs,
                     collaboratorsMessage = collabMsg,
                 )
@@ -482,12 +491,17 @@ internal fun GitHubHubController.removeLabelImpl(issueNumber: Int, labelName: St
     }
 }
 
-internal fun GitHubHubController.updateRepoMetadataImpl(description: String, homepage: String) {
+internal fun GitHubHubController.updateRepoMetadataImpl(
+    description: String,
+    homepage: String,
+    rawTopics: String? = null,
+) {
     val repo = currentRepo() ?: return
+    val currentTopics = _state.value.repoDetail?.topics.orEmpty()
     scope.launch {
         _state.update { it.copy(actionBusy = true) }
         try {
-            val updated = extApi.updateRepository(
+            var updated = extApi.updateRepository(
                 owner = repo.owner.login,
                 repo = repo.name,
                 request = UpdateRepoRequest(
@@ -495,6 +509,13 @@ internal fun GitHubHubController.updateRepoMetadataImpl(description: String, hom
                     homepage = homepage.trim(),
                 ),
             )
+            if (rawTopics != null) {
+                val parsed = GitHubExtendedApi.normalizeRepoTopics(rawTopics.split(','))
+                if (parsed != currentTopics) {
+                    val savedTopics = extApi.replaceRepoTopics(repo.owner.login, repo.name, parsed)
+                    updated = updated.copy(topics = savedTopics)
+                }
+            }
             if (!isStillCurrentRepo(repo)) return@launch
             _state.update { it.copy(actionBusy = false, repoDetail = updated) }
             onSnackbar("Updated repository info")
@@ -504,6 +525,210 @@ internal fun GitHubHubController.updateRepoMetadataImpl(description: String, hom
             if (!isStillCurrentRepo(repo)) return@launch
             _state.update { it.copy(actionBusy = false) }
             onSnackbar("Update repo info failed: ${e.message}")
+        }
+    }
+}
+
+// --- v2.3.0 GitHub Actions, Releases/Tags, PR/Issue Editing, Assignees & Watch ---
+
+internal fun GitHubHubController.toggleWatchImpl() {
+    val repo = currentRepo() ?: return
+    if (_state.value.actionBusy) return
+    val target = !_state.value.isWatched
+    scope.launch {
+        _state.update { it.copy(actionBusy = true) }
+        try {
+            extApi.setRepoWatched(repo.owner.login, repo.name, target)
+            onSnackbar(if (target) "Watching ${repo.fullName}" else "Unwatched ${repo.fullName}")
+            if (isStillCurrentRepo(repo)) {
+                _state.update { it.copy(isWatched = target) }
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            onSnackbar("Watch toggle failed: ${e.message}")
+        } finally {
+            _state.update { it.copy(actionBusy = false) }
+        }
+    }
+}
+
+internal fun GitHubHubController.rerunFailedJobsImpl(runId: Long) {
+    val repo = currentRepo() ?: return
+    if (_state.value.actionBusy) return
+    scope.launch {
+        _state.update { s -> s.copy(actionBusy = true, runInspector = s.runInspector?.copy(actionBusy = true)) }
+        try {
+            extApi.rerunFailedJobs(repo.owner.login, repo.name, runId)
+            onSnackbar("Triggered re-run of failed jobs")
+            if (!isStillCurrentRepo(repo)) return@launch
+            _state.update { it.copy(runInspector = null) }
+            onRefreshReleasesAndCi()
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            if (!isStillCurrentRepo(repo)) return@launch
+            _state.update { s -> s.copy(runInspector = s.runInspector?.copy(actionBusy = false)) }
+            onSnackbar("Re-run failed jobs error: ${e.message}")
+        } finally {
+            _state.update { it.copy(actionBusy = false) }
+        }
+    }
+}
+
+internal fun GitHubHubController.updateReleaseImpl(
+    releaseId: Long,
+    tagName: String,
+    title: String,
+    notes: String,
+    draft: Boolean,
+    prerelease: Boolean,
+) {
+    val repo = currentRepo() ?: return
+    scope.launch {
+        _state.update { it.copy(actionBusy = true) }
+        try {
+            extApi.updateRelease(
+                owner = repo.owner.login,
+                repo = repo.name,
+                releaseId = releaseId,
+                request = UpdateReleaseRequest(
+                    name = title.trim().ifBlank { tagName },
+                    body = notes.trim(),
+                    draft = draft,
+                    prerelease = prerelease,
+                ),
+            )
+            onSnackbar("Updated release $tagName")
+            if (isStillCurrentRepo(repo)) onRefreshReleasesAndCi()
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            onSnackbar("Update release failed: ${e.message}")
+        } finally {
+            _state.update { it.copy(actionBusy = false) }
+        }
+    }
+}
+
+internal fun GitHubHubController.deleteTagImpl(tagName: String) {
+    val repo = currentRepo() ?: return
+    scope.launch {
+        _state.update { it.copy(actionBusy = true) }
+        try {
+            extApi.deleteTag(repo.owner.login, repo.name, tagName)
+            onSnackbar("Deleted Git tag $tagName")
+            if (isStillCurrentRepo(repo)) onRefreshReleasesAndCi()
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            onSnackbar("Delete tag failed: ${e.message}")
+        } finally {
+            _state.update { it.copy(actionBusy = false) }
+        }
+    }
+}
+
+internal fun GitHubHubController.updatePullRequestBranchImpl(number: Int, expectedHeadSha: String?) {
+    val repo = currentRepo() ?: return
+    scope.launch {
+        _state.update { s -> s.copy(selectedPrDetail = s.selectedPrDetail?.copy(actionBusy = true)) }
+        try {
+            val res = extApi.updatePullRequestBranch(repo.owner.login, repo.name, number, expectedHeadSha)
+            if (!isStillCurrentRepo(repo)) return@launch
+            _state.update { s -> s.copy(selectedPrDetail = s.selectedPrDetail?.copy(actionBusy = false)) }
+            onSnackbar(res.message.ifBlank { "Updated PR #$number branch with base" })
+            refreshPullRequests()
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            if (!isStillCurrentRepo(repo)) return@launch
+            _state.update { s -> s.copy(selectedPrDetail = s.selectedPrDetail?.copy(actionBusy = false)) }
+            onSnackbar("Update branch failed: ${e.message}")
+        }
+    }
+}
+
+internal fun GitHubHubController.editPullRequestImpl(number: Int, title: String, body: String) {
+    val repo = currentRepo() ?: return
+    val cleanTitle = title.trim()
+    if (cleanTitle.isBlank()) return
+    scope.launch {
+        _state.update { s -> s.copy(selectedPrDetail = s.selectedPrDetail?.copy(actionBusy = true)) }
+        try {
+            val updated = extApi.editPullRequest(repo.owner.login, repo.name, number, cleanTitle, body)
+            if (!isStillCurrentRepo(repo)) return@launch
+            _state.update { s ->
+                val cur = s.selectedPrDetail
+                val nextDetail = if (cur?.pr?.number == number) cur.copy(pr = updated, actionBusy = false) else cur
+                s.copy(
+                    selectedPrDetail = nextDetail,
+                    pullRequests = s.pullRequests.map { if (it.number == number) updated else it },
+                )
+            }
+            onSnackbar("Updated PR #$number")
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            if (!isStillCurrentRepo(repo)) return@launch
+            _state.update { s -> s.copy(selectedPrDetail = s.selectedPrDetail?.copy(actionBusy = false)) }
+            onSnackbar("Edit PR failed: ${e.message}")
+        }
+    }
+}
+
+internal fun GitHubHubController.editIssueImpl(number: Int, title: String, body: String) {
+    val repo = currentRepo() ?: return
+    val cleanTitle = title.trim()
+    if (cleanTitle.isBlank()) return
+    scope.launch {
+        _state.update { s -> s.copy(selectedIssueDetail = s.selectedIssueDetail?.copy(actionBusy = true)) }
+        try {
+            val updated = extApi.editIssue(repo.owner.login, repo.name, number, cleanTitle, body)
+            if (!isStillCurrentRepo(repo)) return@launch
+            _state.update { s ->
+                val cur = s.selectedIssueDetail
+                val nextDetail = if (cur?.issue?.number == number) cur.copy(issue = updated, actionBusy = false) else cur
+                s.copy(
+                    selectedIssueDetail = nextDetail,
+                    issues = s.issues.map { if (it.number == number) updated else it },
+                )
+            }
+            onSnackbar("Updated issue #$number")
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            if (!isStillCurrentRepo(repo)) return@launch
+            _state.update { s -> s.copy(selectedIssueDetail = s.selectedIssueDetail?.copy(actionBusy = false)) }
+            onSnackbar("Edit issue failed: ${e.message}")
+        }
+    }
+}
+
+internal fun GitHubHubController.toggleIssueSelfAssignImpl(
+    number: Int,
+    userLogin: String,
+    currentlyAssigned: Boolean,
+) {
+    val repo = currentRepo() ?: return
+    val cleanLogin = userLogin.trim()
+    if (cleanLogin.isBlank()) return
+    scope.launch {
+        _state.update { s -> s.copy(selectedIssueDetail = s.selectedIssueDetail?.copy(actionBusy = true)) }
+        try {
+            val updated = if (currentlyAssigned) {
+                extApi.removeIssueAssignees(repo.owner.login, repo.name, number, listOf(cleanLogin))
+            } else {
+                extApi.addIssueAssignees(repo.owner.login, repo.name, number, listOf(cleanLogin))
+            }
+            if (!isStillCurrentRepo(repo)) return@launch
+            _state.update { s ->
+                val cur = s.selectedIssueDetail
+                val nextDetail = if (cur?.issue?.number == number) cur.copy(issue = updated, actionBusy = false) else cur
+                s.copy(
+                    selectedIssueDetail = nextDetail,
+                    issues = s.issues.map { if (it.number == number) updated else it },
+                )
+            }
+            onSnackbar(if (currentlyAssigned) "Unassigned @$cleanLogin from #$number" else "Assigned @$cleanLogin to #$number")
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            if (!isStillCurrentRepo(repo)) return@launch
+            _state.update { s -> s.copy(selectedIssueDetail = s.selectedIssueDetail?.copy(actionBusy = false)) }
+            onSnackbar("Assignee update failed: ${e.message}")
         }
     }
 }

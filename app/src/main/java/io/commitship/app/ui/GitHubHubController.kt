@@ -582,14 +582,30 @@ class GitHubHubController(
     fun refreshDiscussions() = refreshDiscussionsImpl()
     fun refreshRepoDetailsAndTeam() = refreshRepoDetailsAndTeamImpl()
     fun toggleStar() = toggleStarImpl()
+    fun toggleWatch() = toggleWatchImpl()
     fun forkCurrentRepo() = forkCurrentRepoImpl()
     fun refreshWorkflows() = refreshWorkflowsImpl()
     fun dispatchWorkflow(workflowId: Long, workflowName: String) = dispatchWorkflowImpl(workflowId, workflowName)
     fun openRunInspector(run: WorkflowRun) = openRunInspectorImpl(run)
     fun closeRunInspector() = closeRunInspectorImpl()
     fun rerunWorkflowRun(runId: Long) = rerunWorkflowRunImpl(runId)
+    fun rerunFailedJobs(runId: Long) = rerunFailedJobsImpl(runId)
     fun cancelWorkflowRun(runId: Long) = cancelWorkflowRunImpl(runId)
+    fun updateRelease(
+        releaseId: Long,
+        tagName: String,
+        title: String,
+        notes: String,
+        draft: Boolean,
+        prerelease: Boolean,
+    ) = updateReleaseImpl(releaseId, tagName, title, notes, draft, prerelease)
     fun deleteRelease(releaseId: Long, tagName: String) = deleteReleaseImpl(releaseId, tagName)
+    fun deleteTag(tagName: String) = deleteTagImpl(tagName)
+    fun updatePullRequestBranch(number: Int, expectedHeadSha: String?) = updatePullRequestBranchImpl(number, expectedHeadSha)
+    fun editPullRequest(number: Int, title: String, body: String) = editPullRequestImpl(number, title, body)
+    fun editIssue(number: Int, title: String, body: String) = editIssueImpl(number, title, body)
+    fun toggleIssueSelfAssign(number: Int, userLogin: String, currentlyAssigned: Boolean) =
+        toggleIssueSelfAssignImpl(number, userLogin, currentlyAssigned)
     fun openNotifications(open: Boolean) = openNotificationsImpl(open)
     fun setShowAllNotifications(showAll: Boolean) = setShowAllNotificationsImpl(showAll)
     fun refreshNotifications() = refreshNotificationsImpl()
@@ -600,5 +616,6 @@ class GitHubHubController(
     fun loadRepoLabelsIfNeeded() = loadRepoLabelsIfNeededImpl()
     fun addLabel(issueNumber: Int, labelName: String, isPr: Boolean) = addLabelImpl(issueNumber, labelName, isPr)
     fun removeLabel(issueNumber: Int, labelName: String, isPr: Boolean) = removeLabelImpl(issueNumber, labelName, isPr)
-    fun updateRepoMetadata(description: String, homepage: String) = updateRepoMetadataImpl(description, homepage)
+    fun updateRepoMetadata(description: String, homepage: String, rawTopics: String? = null) =
+        updateRepoMetadataImpl(description, homepage, rawTopics)
 }

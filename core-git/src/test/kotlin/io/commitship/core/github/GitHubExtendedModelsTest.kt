@@ -148,4 +148,61 @@ class GitHubExtendedModelsTest {
         val errorPayload = """{"errors":[{"message":"Resource not accessible by personal access token"}]}"""
         GitHubExtendedApi.parseDiscussionsGraphQl(errorPayload)
     }
+
+
+    @Test
+    fun `normalizeRepoTopics lowercases trims deduplicates and filters invalid topics`() {
+        val input = listOf(" Android ", "kotlin", "Kotlin", "jetpack compose", "bad_topic!", "-leading", "", "foss-app")
+        val normalized = GitHubExtendedApi.normalizeRepoTopics(input)
+        assertEquals(listOf("android", "kotlin", "jetpack-compose", "foss-app"), normalized)
+    }
+
+    @Test
+    fun `validateTagDeletionAllowed rejects blank tags and accepts semver tags`() {
+        GitHubExtendedApi.validateTagDeletionAllowed("v2.3.0")
+        try {
+            GitHubExtendedApi.validateTagDeletionAllowed("   ")
+            fail("Expected IllegalArgumentException for blank tag")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("Tag name"))
+        }
+    }
+
+    @Test
+    fun `GitHubIssueItem decodes assignees list`() {
+        val payload = """
+            {"id":5,"number":42,"title":"Add watch toggle","state":"open","assignees":[{"login":"octocat"}]}
+        """.trimIndent()
+        val item = json.decodeFromString(GitHubIssueItem.serializer(), payload)
+        assertEquals(1, item.assignees.size)
+        assertEquals("octocat", item.assignees.first().login)
+    }
+
+    @Test
+    fun `v230 request and response models serialize cleanly`() {
+        val relJson = json.encodeToString(
+            UpdateReleaseRequest.serializer(),
+            UpdateReleaseRequest(name = "v2.3.0", body = "Release notes", draft = false, prerelease = true),
+        )
+        assertTrue(relJson.contains("v2.3.0"))
+        assertTrue(relJson.contains("prerelease"))
+
+        val prBranchJson = json.encodeToString(
+            UpdatePullRequestBranchRequest.serializer(),
+            UpdatePullRequestBranchRequest(expectedHeadSha = "abc1234"),
+        )
+        assertTrue(prBranchJson.contains("expected_head_sha"))
+
+        val topicsJson = json.encodeToString(
+            RepoTopicsRequest.serializer(),
+            RepoTopicsRequest(names = listOf("android", "git")),
+        )
+        assertTrue(topicsJson.contains("android"))
+
+        val subRes = json.decodeFromString(
+            RepoSubscriptionResponse.serializer(),
+            """{"subscribed":true,"ignored":false}""",
+        )
+        assertTrue(subRes.subscribed)
+    }
 }

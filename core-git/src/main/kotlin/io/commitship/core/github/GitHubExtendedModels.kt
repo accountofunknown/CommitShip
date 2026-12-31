@@ -130,6 +130,7 @@ data class GitHubIssueItem(
     val state: String = "open",
     val body: String? = null,
     val user: GitHubOwner? = null,
+    val assignees: List<GitHubOwner> = emptyList(),
     val labels: List<GitHubLabel> = emptyList(),
     val comments: Int = 0,
     @SerialName("created_at") val createdAt: String? = null,
@@ -337,4 +338,64 @@ data class CodeSearchResponse(
     @SerialName("total_count") val totalCount: Int = 0,
     @SerialName("incomplete_results") val incompleteResults: Boolean = false,
     val items: List<CodeSearchItem> = emptyList(),
+)
+
+// --- Releases, PR/Issue Editing, Assignees, Watch & Topics (v2.3.0) ---
+
+@Serializable
+data class UpdateReleaseRequest(
+    val name: String,
+    val body: String,
+    val draft: Boolean = false,
+    val prerelease: Boolean = false,
+)
+
+@Serializable
+data class EditPullRequestRequest(
+    val title: String,
+    val body: String,
+)
+
+@Serializable
+data class UpdatePullRequestBranchRequest(
+    @SerialName("expected_head_sha") val expectedHeadSha: String? = null,
+)
+
+@Serializable
+data class UpdatePullRequestBranchResponse(
+    val message: String = "",
+    val url: String = "",
+)
+
+@Serializable
+data class EditIssueRequest(
+    val title: String,
+    val body: String,
+)
+
+@Serializable
+data class IssueAssigneesRequest(
+    val assignees: List<String>,
+)
+
+@Serializable
+data class RepoSubscriptionRequest(
+    val subscribed: Boolean = true,
+    val ignored: Boolean = false,
+)
+
+@Serializable
+data class RepoSubscriptionResponse(
+    val subscribed: Boolean = false,
+    val ignored: Boolean = false,
+)
+
+@Serializable
+data class RepoTopicsRequest(
+    val names: List<String>,
+)
+
+@Serializable
+data class RepoTopicsResponse(
+    val names: List<String> = emptyList(),
 )

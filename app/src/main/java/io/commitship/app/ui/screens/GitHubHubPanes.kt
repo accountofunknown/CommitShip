@@ -27,6 +27,8 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.material3.AlertDialog
@@ -508,8 +510,9 @@ internal fun RepoTeamPane(
     uiState: CommitShipUiState,
     hubState: GitHubHubState,
     onToggleStar: () -> Unit,
+    onToggleWatch: () -> Unit = {},
     onFork: () -> Unit,
-    onUpdateRepoInfo: (description: String, homepage: String) -> Unit,
+    onUpdateRepoInfo: (description: String, homepage: String, rawTopics: String) -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
     val detail = hubState.repoDetail
@@ -554,6 +557,28 @@ internal fun RepoTeamPane(
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         }
+                        if (detail.topics.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                detail.topics.forEach { topic ->
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        shape = MaterialTheme.shapes.small,
+                                    ) {
+                                        Text(
+                                            text = "#$topic",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                     Row(
                         modifier = Modifier
@@ -569,6 +594,15 @@ internal fun RepoTeamPane(
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(if (hubState.isStarred) "Starred" else "Star")
+                        }
+                        OutlinedButton(onClick = onToggleWatch, enabled = !hubState.actionBusy) {
+                            Icon(
+                                if (hubState.isWatched) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (hubState.isWatched) "Watching" else "Watch")
                         }
                         OutlinedButton(onClick = onFork, enabled = !hubState.actionBusy) {
                             Text("Fork")
@@ -630,6 +664,7 @@ internal fun RepoTeamPane(
     if (showEditRepoDialog) {
         var description by remember(detail, repo) { mutableStateOf(detail?.description ?: repo.description.orEmpty()) }
         var homepage by remember(detail) { mutableStateOf(detail?.homepage.orEmpty()) }
+        var topicsText by remember(detail) { mutableStateOf(detail?.topics?.joinToString(", ").orEmpty()) }
         AlertDialog(
             onDismissRequest = { showEditRepoDialog = false },
             title = { Text("Edit Repository Info") },
@@ -649,12 +684,20 @@ internal fun RepoTeamPane(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    OutlinedTextField(
+                        value = topicsText,
+                        onValueChange = { topicsText = it },
+                        label = { Text("Topics (comma-separated)") },
+                        placeholder = { Text("android, kotlin, foss") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        onUpdateRepoInfo(description, homepage)
+                        onUpdateRepoInfo(description, homepage, topicsText)
                         showEditRepoDialog = false
                     },
                 ) { Text("Save") }

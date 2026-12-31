@@ -169,8 +169,11 @@ fun GitHubHubScreen(
             )
             HubSection.RELEASES_TAGS -> ReleasesTagsPane(
                 uiState = uiState,
+                actionBusy = hubState.actionBusy,
                 onRefresh = onRefreshCiAndReleases,
+                onUpdateRelease = hub::updateRelease,
                 onDeleteRelease = hub::deleteRelease,
+                onDeleteTag = hub::deleteTag,
                 onCreateTagRelease = onCreateTagRelease,
                 onOpenUrl = onOpenUrl,
             )
@@ -213,8 +216,9 @@ fun GitHubHubScreen(
                 uiState = uiState,
                 hubState = hubState,
                 onToggleStar = hub::toggleStar,
+                onToggleWatch = hub::toggleWatch,
                 onFork = hub::forkCurrentRepo,
-                onUpdateRepoInfo = hub::updateRepoMetadata,
+                onUpdateRepoInfo = { desc, home, topics -> hub.updateRepoMetadata(desc, home, topics) },
                 onOpenUrl = onOpenUrl,
             )
         }
@@ -495,6 +499,8 @@ fun GitHubHubScreen(
             onComment = { hub.commentOnPullRequest(prDetail.pr.number, it) },
             onReview = { event, body -> hub.submitPullRequestReview(prDetail.pr.number, event, body) },
             onMerge = { method -> hub.mergePullRequest(prDetail.pr.number, method, null) },
+            onUpdateBranch = { hub.updatePullRequestBranch(prDetail.pr.number, prDetail.pr.head.sha) },
+            onEditPr = { title, body -> hub.editPullRequest(prDetail.pr.number, title, body) },
             onChangeState = { newState -> hub.updatePullRequestState(prDetail.pr.number, newState) },
             onAddLabel = { label -> hub.addLabel(prDetail.pr.number, label, isPr = true) },
             onRemoveLabel = { label -> hub.removeLabel(prDetail.pr.number, label, isPr = true) },
@@ -506,8 +512,11 @@ fun GitHubHubScreen(
         IssueDetailSheet(
             detail = issueDetail,
             repoLabels = hubState.repoLabels,
+            currentUserLogin = uiState.user?.login,
             onDismiss = hub::closeIssueDetail,
             onComment = { hub.commentOnIssue(issueDetail.issue.number, it) },
+            onEditIssue = { title, body -> hub.editIssue(issueDetail.issue.number, title, body) },
+            onToggleSelfAssign = { login, assigned -> hub.toggleIssueSelfAssign(issueDetail.issue.number, login, assigned) },
             onChangeState = { newState -> hub.updateIssueState(issueDetail.issue.number, newState) },
             onAddLabel = { label -> hub.addLabel(issueDetail.issue.number, label, isPr = false) },
             onRemoveLabel = { label -> hub.removeLabel(issueDetail.issue.number, label, isPr = false) },

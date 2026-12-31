@@ -328,6 +328,118 @@ class GitHubExtendedApi(
         return api.getJson("$baseUrl/search/code?q=${api.enc(fullQuery)}&per_page=$perPage")
     }
 
+    // --- Actions Re-run Failed, Releases Edit/Delete Tag, PR/Issue Edit & Assignees, Watch & Topics (v2.3.0) ---
+
+    suspend fun rerunFailedJobs(owner: String, repo: String, runId: Long) {
+        api.sendNoContent(
+            method = "POST",
+            url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/actions/runs/$runId/rerun-failed-jobs",
+        )
+    }
+
+    suspend fun updateRelease(
+        owner: String,
+        repo: String,
+        releaseId: Long,
+        request: UpdateReleaseRequest,
+    ): GitHubRelease = api.patchJson(
+        url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/releases/$releaseId",
+        payload = request,
+    )
+
+    suspend fun deleteTag(owner: String, repo: String, tagName: String) {
+        validateTagDeletionAllowed(tagName)
+        api.sendNoContent(
+            method = "DELETE",
+            url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/git/refs/tags/${api.encPath(tagName.trim())}",
+        )
+    }
+
+    suspend fun updatePullRequestBranch(
+        owner: String,
+        repo: String,
+        number: Int,
+        expectedHeadSha: String? = null,
+    ): UpdatePullRequestBranchResponse = api.putJson(
+        url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/pulls/$number/update-branch",
+        payload = UpdatePullRequestBranchRequest(expectedHeadSha = expectedHeadSha?.trim()?.ifBlank { null }),
+    )
+
+    suspend fun editPullRequest(
+        owner: String,
+        repo: String,
+        number: Int,
+        title: String,
+        body: String,
+    ): GitHubPullRequestItem = api.patchJson(
+        url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/pulls/$number",
+        payload = EditPullRequestRequest(title = title.trim(), body = body.trim()),
+    )
+
+    suspend fun editIssue(
+        owner: String,
+        repo: String,
+        number: Int,
+        title: String,
+        body: String,
+    ): GitHubIssueItem = api.patchJson(
+        url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/issues/$number",
+        payload = EditIssueRequest(title = title.trim(), body = body.trim()),
+    )
+
+    suspend fun addIssueAssignees(
+        owner: String,
+        repo: String,
+        number: Int,
+        assignees: List<String>,
+    ): GitHubIssueItem = api.postJson(
+        url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/issues/$number/assignees",
+        payload = IssueAssigneesRequest(assignees = assignees),
+    )
+
+    suspend fun removeIssueAssignees(
+        owner: String,
+        repo: String,
+        number: Int,
+        assignees: List<String>,
+    ): GitHubIssueItem = api.deleteJson(
+        url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/issues/$number/assignees",
+        payload = IssueAssigneesRequest(assignees = assignees),
+    )
+
+    suspend fun isRepoWatched(owner: String, repo: String): Boolean {
+        val url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/subscription"
+        return try {
+            api.getJson<RepoSubscriptionResponse>(url).subscribed
+        } catch (e: GitHubApiException) {
+            if (e.statusCode == 404) false else throw e
+        }
+    }
+
+    suspend fun setRepoWatched(owner: String, repo: String, watched: Boolean) {
+        val url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/subscription"
+        if (watched) {
+            api.putJson<RepoSubscriptionRequest, RepoSubscriptionResponse>(
+                url = url,
+                payload = RepoSubscriptionRequest(subscribed = true, ignored = false),
+            )
+        } else {
+            api.sendNoContent("DELETE", url)
+        }
+    }
+
+    suspend fun replaceRepoTopics(
+        owner: String,
+        repo: String,
+        topics: List<String>,
+    ): List<String> {
+        val normalized = normalizeRepoTopics(topics)
+        return api.putJson<RepoTopicsRequest, RepoTopicsResponse>(
+            url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/topics",
+            payload = RepoTopicsRequest(names = normalized),
+        ).names
+    }
+
     companion object {
         fun validateBranchDeletionAllowed(branch: String, defaultBranch: String) {
             require(branch.isNotBlank()) { "Branch name cannot be blank" }
@@ -335,6 +447,19 @@ class GitHubExtendedApi(
                 "Refusing to delete the repository's default branch '$defaultBranch'"
             }
         }
+
+        fun validateTagDeletionAllowed(tagName: String) {
+            require(tagName.isNotBlank()) { "Tag name cannot be blank" }
+        }
+
+        private val TOPIC_PATTERN = Regex("^[a-z0-9][a-z0-9-]{0,49}$")
+
+        fun normalizeRepoTopics(rawTopics: List<String>): List<String> =
+            rawTopics
+                .map { it.trim().lowercase().replace(' ', '-') }
+                .filter { it.isNotEmpty() && TOPIC_PATTERN.matches(it) }
+                .distinct()
+                .take(20)
 
         fun filterPureIssues(items: List<GitHubIssueItem>): List<GitHubIssueItem> =
             items.filterNot { it.isPullRequest }

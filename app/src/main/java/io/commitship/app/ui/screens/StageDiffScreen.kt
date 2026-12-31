@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -141,6 +142,7 @@ fun StageDiffScreen(
     val diffColors = LocalDiffColors.current
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
+            windowInsets = WindowInsets(0, 0, 0, 0),
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = MaterialTheme.colorScheme.surface,
             ),
@@ -181,28 +183,24 @@ fun StageDiffScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Repo + Branch header bar
+            // Compact HEAD metadata + Branch switcher row
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = repo.fullName,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        uiState.baseCommitSha?.let { sha ->
-                            Text(
-                                text = "HEAD ${sha.take(7)} · ${uiState.remoteTree.size} remote objects",
-                                style = MonoCodeStyle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-
+                    Text(
+                        text = uiState.baseCommitSha?.let { sha ->
+                            "HEAD ${sha.take(7)} · ${uiState.remoteTree.size} remote objects"
+                        } ?: "${uiState.remoteTree.size} remote objects",
+                        style = MonoCodeStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.width(8.dp))
                     Box {
                         AssistChip(
                             onClick = { branchMenuExpanded = true },
@@ -229,10 +227,6 @@ fun StageDiffScreen(
                                 )
                             }
                         }
-                    }
-
-                    IconButton(onClick = onRefreshTree) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Refresh remote tree")
                     }
                 }
             }

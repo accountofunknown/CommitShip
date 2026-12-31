@@ -161,6 +161,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         }
         viewModelScope.launch {
             _uiState.update { it.copy(authLoading = true, authError = null) }
+            val previousToken = withContext(Dispatchers.IO) { tokenStore.getToken() }
             var savedNewToken = false
             try {
                 withContext(Dispatchers.IO) {
@@ -178,15 +179,23 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 }
                 refreshReposInternal()
+                hub.refreshNotifications()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 if (savedNewToken) {
-                    withContext(Dispatchers.IO) { tokenStore.clearToken() }
+                    withContext(Dispatchers.IO) {
+                        if (!previousToken.isNullOrBlank()) {
+                            tokenStore.saveToken(previousToken)
+                        } else {
+                            tokenStore.clearToken()
+                        }
+                    }
                 }
+                val restoredPrevious = savedNewToken && !previousToken.isNullOrBlank()
                 _uiState.update {
                     it.copy(
-                        hasToken = if (savedNewToken) false else it.hasToken,
-                        currentUser = if (savedNewToken) null else it.currentUser,
+                        hasToken = if (savedNewToken) restoredPrevious else it.hasToken,
+                        currentUser = if (savedNewToken && !restoredPrevious) null else it.currentUser,
                         authLoading = false,
                         authError = e.message ?: "Authentication failed",
                     )
@@ -207,6 +216,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update {
             CommitShipUiState(
                 themePreference = it.themePreference,
+                safetyGuards = it.safetyGuards,
                 hasToken = false,
                 showSettingsAuth = true,
                 snackbarMessage = "Signed out and wiped encrypted token",
@@ -221,6 +231,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 val user = api.getAuthenticatedUser()
                 _uiState.update { it.copy(currentUser = user, hasToken = true) }
                 refreshReposInternal()
+                hub.refreshNotifications()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 _uiState.update {
@@ -563,6 +574,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         openPullRequest: Boolean,
     ) {
         val state = _uiState.value
+        if (state.commitSheet.running) return
         val repo = state.selectedRepo ?: return
         val baseCommitSha = state.baseCommitSha ?: return
         val baseTreeSha = state.baseTreeSha ?: return
@@ -601,18 +613,24 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                     ),
                     onStage = { stage ->
                         _uiState.update {
-                            it.copy(commitSheet = it.commitSheet.copy(stage = stage))
+                            if (it.selectedRepo?.fullName == repo.fullName) {
+                                it.copy(commitSheet = it.commitSheet.copy(stage = stage))
+                            } else {
+                                it
+                            }
                         }
                     },
                 )
-                _uiState.update {
-                    it.copy(
-                        commitSheet = CommitSheetState(
-                            visible = true,
-                            running = false,
-                            outcome = outcome,
+                if (_uiState.value.selectedRepo?.fullName == repo.fullName) {
+                    _uiState.update {
+                        it.copy(
+                            commitSheet = CommitSheetState(
+                                visible = true,
+                                running = false,
+                                outcome = outcome,
+                            )
                         )
-                    )
+                    }
                 }
                 if (outcome is AtomicCommitOutcome.Success) {
                     if (createNewBranch) {
@@ -642,14 +660,16 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                _uiState.update {
-                    it.copy(
-                        commitSheet = CommitSheetState(
-                            visible = true,
-                            running = false,
-                            error = e.message ?: "Push failed",
+                if (_uiState.value.selectedRepo?.fullName == repo.fullName) {
+                    _uiState.update {
+                        it.copy(
+                            commitSheet = CommitSheetState(
+                                visible = true,
+                                running = false,
+                                error = e.message ?: "Push failed",
+                            )
                         )
-                    )
+                    }
                 }
             }
         }

@@ -62,6 +62,7 @@ import io.commitship.core.github.WorkflowRun
 fun ActionsCiPane(
     uiState: CommitShipUiState,
     workflows: List<RepoWorkflowItem>,
+    actionBusy: Boolean = false,
     onRefresh: () -> Unit,
     onDispatchWorkflow: (workflowId: Long, workflowName: String) -> Unit,
     onInspectRun: (WorkflowRun) -> Unit,
@@ -123,6 +124,7 @@ fun ActionsCiPane(
                 items(uiState.workflowRuns, key = { it.id }) { run ->
                     StitchWorkflowRunCard(
                         run = run,
+                        actionBusy = actionBusy,
                         onInspect = { onInspectRun(run) },
                         onRerun = { onRerunRun(run.id) },
                         onCancel = { onCancelRun(run.id) },
@@ -179,6 +181,7 @@ fun ActionsCiPane(
 @Composable
 private fun StitchWorkflowRunCard(
     run: WorkflowRun,
+    actionBusy: Boolean,
     onInspect: () -> Unit,
     onRerun: () -> Unit,
     onCancel: () -> Unit,
@@ -291,6 +294,7 @@ private fun StitchWorkflowRunCard(
                 }
                 OutlinedButton(
                     onClick = if (isActive) onCancel else onRerun,
+                    enabled = !actionBusy,
                     shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.weight(1f),

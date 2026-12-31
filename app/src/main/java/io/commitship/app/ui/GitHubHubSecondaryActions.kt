@@ -187,8 +187,9 @@ internal fun GitHubHubController.closeRunInspectorImpl() {
 
 internal fun GitHubHubController.rerunWorkflowRunImpl(runId: Long) {
     val repo = currentRepo() ?: return
+    if (_state.value.actionBusy) return
     scope.launch {
-        _state.update { s -> s.copy(runInspector = s.runInspector?.copy(actionBusy = true)) }
+        _state.update { s -> s.copy(actionBusy = true, runInspector = s.runInspector?.copy(actionBusy = true)) }
         try {
             extApi.rerunWorkflowRun(repo.owner.login, repo.name, runId)
             onSnackbar("Triggered workflow re-run")
@@ -200,14 +201,17 @@ internal fun GitHubHubController.rerunWorkflowRunImpl(runId: Long) {
             if (!isStillCurrentRepo(repo)) return@launch
             _state.update { s -> s.copy(runInspector = s.runInspector?.copy(actionBusy = false)) }
             onSnackbar("Re-run failed: ${e.message}")
+        } finally {
+            _state.update { it.copy(actionBusy = false) }
         }
     }
 }
 
 internal fun GitHubHubController.cancelWorkflowRunImpl(runId: Long) {
     val repo = currentRepo() ?: return
+    if (_state.value.actionBusy) return
     scope.launch {
-        _state.update { s -> s.copy(runInspector = s.runInspector?.copy(actionBusy = true)) }
+        _state.update { s -> s.copy(actionBusy = true, runInspector = s.runInspector?.copy(actionBusy = true)) }
         try {
             extApi.cancelWorkflowRun(repo.owner.login, repo.name, runId)
             onSnackbar("Cancellation requested")
@@ -219,6 +223,8 @@ internal fun GitHubHubController.cancelWorkflowRunImpl(runId: Long) {
             if (!isStillCurrentRepo(repo)) return@launch
             _state.update { s -> s.copy(runInspector = s.runInspector?.copy(actionBusy = false)) }
             onSnackbar("Cancel failed: ${e.message}")
+        } finally {
+            _state.update { it.copy(actionBusy = false) }
         }
     }
 }

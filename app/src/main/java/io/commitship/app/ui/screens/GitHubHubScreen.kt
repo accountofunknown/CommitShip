@@ -159,6 +159,7 @@ fun GitHubHubScreen(
             HubSection.ACTIONS_CI -> ActionsCiPane(
                 uiState = uiState,
                 workflows = hubState.workflows,
+                actionBusy = hubState.actionBusy,
                 onRefresh = onRefreshCiAndReleases,
                 onDispatchWorkflow = hub::dispatchWorkflow,
                 onInspectRun = hub::openRunInspector,

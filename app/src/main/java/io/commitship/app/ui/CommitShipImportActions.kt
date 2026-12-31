@@ -82,6 +82,7 @@ fun CommitShipViewModel.importZipFromUri(uri: Uri, unwrapOverride: Boolean? = nu
                         executableRules = rules,
                         existingRemoteTopFolders = remoteTopFolders,
                         unwrapSingleTopFolder = shouldUnwrap,
+                        blockSensitiveFiles = stateNow.safetyGuards.secretBlocklistEnabled,
                         repoGitIgnoreFiles = remoteGitIgnoreFiles,
                         trackedRemotePaths = trackedRemotePaths,
                     )

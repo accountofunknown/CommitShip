@@ -630,13 +630,26 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
             _uiState.update { it.copy(releasesLoading = true) }
             try {
                 val (commits, tags, releases, runs) = withContext(Dispatchers.IO) {
-                    val c = async { runCatching { api.listCommits(repo.owner.login, repo.name, branch) }.getOrDefault(emptyList()) }
-                    val t = async { runCatching { api.listTags(repo.owner.login, repo.name) }.getOrDefault(emptyList()) }
-                    val r = async { runCatching { api.listReleases(repo.owner.login, repo.name) }.getOrDefault(emptyList()) }
-                    val w = async { runCatching { api.listWorkflowRuns(repo.owner.login, repo.name) }.getOrDefault(emptyList()) }
+                    val c = async {
+                        try { api.listCommits(repo.owner.login, repo.name, branch) }
+                        catch (e: Exception) { if (e is CancellationException) throw e; emptyList() }
+                    }
+                    val t = async {
+                        try { api.listTags(repo.owner.login, repo.name) }
+                        catch (e: Exception) { if (e is CancellationException) throw e; emptyList() }
+                    }
+                    val r = async {
+                        try { api.listReleases(repo.owner.login, repo.name) }
+                        catch (e: Exception) { if (e is CancellationException) throw e; emptyList() }
+                    }
+                    val w = async {
+                        try { api.listWorkflowRuns(repo.owner.login, repo.name) }
+                        catch (e: Exception) { if (e is CancellationException) throw e; emptyList() }
+                    }
                     Quadruple(c.await(), t.await(), r.await(), w.await())
                 }
-                if (_uiState.value.selectedRepo?.fullName != repo.fullName) return@launch
+                val live = _uiState.value
+                if (live.selectedRepo?.fullName != repo.fullName || live.selectedBranch != branch) return@launch
                 _uiState.update {
                     it.copy(
                         commits = commits,

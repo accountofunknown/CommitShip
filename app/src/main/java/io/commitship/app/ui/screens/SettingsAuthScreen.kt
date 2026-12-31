@@ -1,5 +1,7 @@
 package io.commitship.app.ui.screens
 
+import androidx.compose.foundation.layout.imePadding
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -58,6 +60,9 @@ fun SettingsAuthScreen(
 ) {
     // Enforce FLAG_SECURE while PAT login and Settings are displayed
     SecureScreenEffect(enabled = true)
+    BackHandler(enabled = onBack != null) {
+        onBack?.invoke()
+    }
 
     var patInput by remember { mutableStateOf("") }
     var showToken by remember { mutableStateOf(false) }
@@ -90,6 +95,7 @@ fun SettingsAuthScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .padding(16.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp),

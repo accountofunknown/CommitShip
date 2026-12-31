@@ -1,5 +1,9 @@
 package io.commitship.app.ui.screens
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -64,11 +68,13 @@ fun CommitPushSheet(
         }.orEmpty()
     }
 
-    var title by rememberSaveable { mutableStateOf("") }
-    var body by rememberSaveable { mutableStateOf("") }
-    var createNewBranch by rememberSaveable { mutableStateOf(false) }
-    var newBranchName by rememberSaveable { mutableStateOf("commitship/update") }
-    var openPr by rememberSaveable { mutableStateOf(true) }
+    val repoKey = uiState.selectedRepo?.fullName.orEmpty()
+    val branchKey = uiState.selectedBranch
+    var title by rememberSaveable(repoKey, branchKey) { mutableStateOf("") }
+    var body by rememberSaveable(repoKey, branchKey) { mutableStateOf("") }
+    var createNewBranch by rememberSaveable(repoKey, branchKey) { mutableStateOf(false) }
+    var newBranchName by rememberSaveable(repoKey, branchKey) { mutableStateOf("commitship/update") }
+    var openPr by rememberSaveable(repoKey, branchKey) { mutableStateOf(true) }
     val deletedCount = remember(selectedItems) { selectedItems.count { it.changeType == ChangeType.DELETED } }
     var confirmDeletions by remember(deletedCount) { mutableStateOf(false) }
 
@@ -213,11 +219,50 @@ fun CommitPushSheet(
                         text = "Atomic Commit & Push",
                         style = MaterialTheme.typography.titleLarge,
                     )
-                    Text(
-                        text = "${selectedItems.size} file change(s) -> ${uiState.selectedRepo?.fullName} (${uiState.selectedBranch})",
-                        style = MonoCodeStyle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    val targetRepo = uiState.selectedRepo
+                    val targetBranchName = if (createNewBranch && newBranchName.isNotBlank()) {
+                        newBranchName.trim()
+                    } else {
+                        uiState.selectedBranch
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (targetRepo?.private == true) Icons.Default.Lock else Icons.Default.Public,
+                                    contentDescription = if (targetRepo?.private == true) "Private repository" else "Public repository",
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = targetRepo?.fullName ?: "No repository selected",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            Text(
+                                text = "Branch: $targetBranchName · ${selectedItems.size} file change(s)",
+                                style = MonoCodeStyle,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
 
                     if (sheet.running) {
                         StageProgressPanel(stage = sheet.stage)
@@ -251,7 +296,10 @@ fun CommitPushSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text("Push to new branch instead of ${uiState.selectedBranch}")
+                            Text(
+                                text = "Push to new branch instead of ${uiState.selectedBranch}",
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            )
                             Switch(
                                 checked = createNewBranch,
                                 onCheckedChange = { createNewBranch = it },
@@ -271,7 +319,10 @@ fun CommitPushSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Text("Open Pull Request automatically")
+                                Text(
+                                    text = "Open Pull Request automatically",
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                )
                                 Switch(checked = openPr, onCheckedChange = { openPr = it })
                             }
                         }
@@ -309,7 +360,16 @@ fun CommitPushSheet(
                                 (deletedCount == 0 || confirmDeletions),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(if (createNewBranch && openPr) "Push Branch & Open PR" else "Push Atomic Commit")
+                            val shortRepo = targetRepo?.name ?: "repo"
+                            Text(
+                                text = if (createNewBranch && openPr) {
+                                    "Push Branch & Open PR ($shortRepo)"
+                                } else {
+                                    "Push to $shortRepo ($targetBranchName)"
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }

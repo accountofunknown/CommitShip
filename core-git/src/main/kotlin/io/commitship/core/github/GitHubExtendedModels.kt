@@ -399,3 +399,87 @@ data class RepoTopicsRequest(
 data class RepoTopicsResponse(
     val names: List<String> = emptyList(),
 )
+
+// --- Browse GitHub: Explore Repositories, Users, Starred & README (v2.4.0) ---
+
+@Serializable
+data class RepoSearchItem(
+    val id: Long,
+    val name: String,
+    @SerialName("full_name") val fullName: String,
+    val owner: GitHubOwner,
+    val private: Boolean = false,
+    val description: String? = null,
+    val language: String? = null,
+    @SerialName("stargazers_count") val stargazersCount: Int = 0,
+    @SerialName("forks_count") val forksCount: Int = 0,
+    @SerialName("open_issues_count") val openIssuesCount: Int = 0,
+    @SerialName("default_branch") val defaultBranch: String = "main",
+    @SerialName("updated_at") val updatedAt: String = "",
+    @SerialName("pushed_at") val pushedAt: String? = null,
+    @SerialName("html_url") val htmlUrl: String = "",
+    val topics: List<String> = emptyList(),
+    val archived: Boolean = false,
+    val fork: Boolean = false,
+) {
+    fun toGitHubRepo(): GitHubRepo = GitHubRepo(
+        id = id,
+        name = name,
+        fullName = fullName,
+        owner = owner,
+        private = private,
+        description = description,
+        defaultBranch = defaultBranch,
+        updatedAt = updatedAt,
+        pushedAt = pushedAt,
+        htmlUrl = htmlUrl,
+    )
+}
+
+@Serializable
+data class RepoSearchResponse(
+    @SerialName("total_count") val totalCount: Int = 0,
+    @SerialName("incomplete_results") val incompleteResults: Boolean = false,
+    val items: List<RepoSearchItem> = emptyList(),
+)
+
+@Serializable
+data class UserSearchItem(
+    val id: Long = 0L,
+    val login: String,
+    val type: String = "User",
+    @SerialName("avatar_url") val avatarUrl: String? = null,
+    @SerialName("html_url") val htmlUrl: String = "",
+)
+
+@Serializable
+data class UserSearchResponse(
+    @SerialName("total_count") val totalCount: Int = 0,
+    val items: List<UserSearchItem> = emptyList(),
+)
+
+@Serializable
+data class GitHubUserProfile(
+    val id: Long = 0L,
+    val login: String,
+    val name: String? = null,
+    val type: String = "User",
+    val bio: String? = null,
+    val company: String? = null,
+    val location: String? = null,
+    val blog: String? = null,
+    @SerialName("public_repos") val publicRepos: Int = 0,
+    val followers: Int = 0,
+    val following: Int = 0,
+    @SerialName("html_url") val htmlUrl: String = "",
+)
+
+@Serializable
+data class RepoReadmeResponse(
+    val name: String = "README.md",
+    val path: String = "",
+    val size: Long = 0L,
+    val content: String = "",
+    val encoding: String = "base64",
+    @SerialName("html_url") val htmlUrl: String = "",
+)

@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.FolderCopy
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Notifications
@@ -52,6 +53,7 @@ import androidx.compose.ui.platform.LocalContext
 import io.commitship.app.ui.screens.CommitPushSheet
 import io.commitship.app.ui.screens.DiffViewerSheet
 import io.commitship.app.ui.screens.EditorScreen
+import io.commitship.app.ui.screens.ExploreScreen
 import io.commitship.app.ui.screens.GitHubHubScreen
 import io.commitship.app.ui.screens.NotificationsSheet
 import io.commitship.app.ui.screens.ReposScreen
@@ -69,6 +71,7 @@ fun CommitShipApp(
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val hubState by viewModel.hub.state.collectAsState()
+    val exploreState by viewModel.explore.state.collectAsState()
     val context = LocalContext.current
     val diffColors = LocalDiffColors.current
 
@@ -230,6 +233,13 @@ fun CommitShipApp(
                             colors = navColors,
                         )
                         NavigationBarItem(
+                            selected = uiState.activeTab == AppTab.EXPLORE,
+                            onClick = { viewModel.setActiveTab(AppTab.EXPLORE) },
+                            icon = { Icon(Icons.Default.Explore, contentDescription = null) },
+                            label = { Text("Explore") },
+                            colors = navColors,
+                        )
+                        NavigationBarItem(
                             selected = uiState.activeTab == AppTab.HUB || uiState.activeTab == AppTab.RELEASES_CI,
                             onClick = { viewModel.setActiveTab(AppTab.HUB) },
                             icon = { Icon(Icons.Default.Hub, contentDescription = null) },
@@ -293,6 +303,12 @@ fun CommitShipApp(
                     onOpenDiff = viewModel::openDiffViewer,
                     onOpenCommitSheet = viewModel::openCommitSheet,
                     onOpenSettings = { viewModel.openSettings(true) },
+                )
+                AppTab.EXPLORE -> ExploreScreen(
+                    exploreState = exploreState,
+                    explore = viewModel.explore,
+                    onOpenInWorkspace = { repo -> viewModel.selectRepo(repo) },
+                    onOpenUrl = openUrl,
                 )
                 AppTab.HUB, AppTab.RELEASES_CI -> GitHubHubScreen(
                     uiState = uiState,

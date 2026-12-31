@@ -84,6 +84,13 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         onRefreshReleasesAndCi = { refreshReleasesAndCi() },
     )
 
+    val explore = ExploreController(
+        scope = viewModelScope,
+        extApi = extApi,
+        onSnackbar = { msg -> _uiState.update { it.copy(snackbarMessage = msg) } },
+        onRefreshMyRepos = { refreshAccountAndRepos() },
+    )
+
     init {
         if (initiallyHasToken) {
             refreshAccountAndRepos()
@@ -212,6 +219,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         tokenStore.clearToken()
         blobCache.clear()
         hub.resetAll()
+        explore.resetAll()
         viewModelScope.launch(Dispatchers.IO) { draftMutex.withLock { draftStore.clearAllDrafts() } }
         _uiState.update {
             CommitShipUiState(

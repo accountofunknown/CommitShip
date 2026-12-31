@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import okio.ByteString.Companion.decodeBase64
 
 /**
  * Full-featured Git & GitHub REST + GraphQL API layer built strictly on top of [GitHubApiClient],
@@ -440,6 +441,67 @@ class GitHubExtendedApi(
         ).names
     }
 
+    // --- Browse GitHub: Explore Repositories, Users, Starred & README (v2.4.0) ---
+
+    suspend fun searchRepositories(
+        query: String,
+        sort: String = "",
+        page: Int = 1,
+        perPage: Int = 25,
+    ): RepoSearchResponse {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return RepoSearchResponse()
+        val sortParam = if (sort.isNotBlank()) "&sort=${api.enc(sort)}&order=desc" else ""
+        return api.getJson(
+            "$baseUrl/search/repositories?q=${api.enc(trimmed)}$sortParam&per_page=$perPage&page=$page"
+        )
+    }
+
+    suspend fun searchUsers(
+        query: String,
+        page: Int = 1,
+        perPage: Int = 25,
+    ): UserSearchResponse {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return UserSearchResponse()
+        return api.getJson(
+            "$baseUrl/search/users?q=${api.enc(trimmed)}&per_page=$perPage&page=$page"
+        )
+    }
+
+    suspend fun getRepositoryAsSearchItem(owner: String, repo: String): RepoSearchItem =
+        api.getJson("$baseUrl/repos/${api.enc(owner.trim())}/${api.enc(repo.trim())}")
+
+    suspend fun getUserProfile(username: String): GitHubUserProfile =
+        api.getJson("$baseUrl/users/${api.enc(username.trim())}")
+
+    suspend fun listUserPublicRepos(
+        username: String,
+        page: Int = 1,
+        perPage: Int = 30,
+    ): List<RepoSearchItem> =
+        api.getJson(
+            "$baseUrl/users/${api.enc(username.trim())}/repos?sort=updated&direction=desc&per_page=$perPage&page=$page"
+        )
+
+    suspend fun listMyStarredRepos(
+        page: Int = 1,
+        perPage: Int = 30,
+    ): List<RepoSearchItem> =
+        api.getJson(
+            "$baseUrl/user/starred?sort=updated&direction=desc&per_page=$perPage&page=$page"
+        )
+
+    suspend fun getRepoReadme(owner: String, repo: String): String? {
+        val url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/readme"
+        return try {
+            val res: RepoReadmeResponse = api.getJson(url)
+            decodeReadmeContent(res)
+        } catch (e: GitHubApiException) {
+            if (e.statusCode == 404) null else throw e
+        }
+    }
+
     companion object {
         fun validateBranchDeletionAllowed(branch: String, defaultBranch: String) {
             require(branch.isNotBlank()) { "Branch name cannot be blank" }
@@ -460,6 +522,41 @@ class GitHubExtendedApi(
                 .filter { it.isNotEmpty() && TOPIC_PATTERN.matches(it) }
                 .distinct()
                 .take(20)
+
+        private val OWNER_REPO_REGEX = Regex("^([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))/([A-Za-z0-9._-]{1,100})$")
+
+        /**
+         * Recognizes direct `owner/repo` inputs or pasted `https://github.com/owner/repo` URLs
+         * so users can jump straight to any GitHub repository from the Explore search bar.
+         */
+        fun parseOwnerRepoQuery(raw: String): Pair<String, String>? {
+            var cleaned = raw.trim()
+            if (cleaned.isEmpty()) return null
+            cleaned = cleaned
+                .removePrefix("https://github.com/")
+                .removePrefix("http://github.com/")
+                .removePrefix("github.com/")
+                .trimEnd('/')
+                .removeSuffix(".git")
+            val segments = cleaned.split('/')
+            if (segments.size < 2) return null
+            val candidate = "${segments[0]}/${segments[1]}"
+            val match = OWNER_REPO_REGEX.matchEntire(candidate) ?: return null
+            return match.groupValues[1] to match.groupValues[2]
+        }
+
+        fun decodeReadmeContent(readme: RepoReadmeResponse): String {
+            if (readme.content.isBlank()) return ""
+            if (readme.encoding.isNotEmpty() && !readme.encoding.equals("base64", ignoreCase = true)) {
+                return readme.content
+            }
+            val cleaned = buildString(readme.content.length) {
+                for (ch in readme.content) {
+                    if (ch != '\n' && ch != '\r') append(ch)
+                }
+            }
+            return cleaned.decodeBase64()?.utf8() ?: ""
+        }
 
         fun filterPureIssues(items: List<GitHubIssueItem>): List<GitHubIssueItem> =
             items.filterNot { it.isPullRequest }

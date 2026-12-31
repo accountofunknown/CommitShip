@@ -512,7 +512,7 @@ fun GitHubHubScreen(
         IssueDetailSheet(
             detail = issueDetail,
             repoLabels = hubState.repoLabels,
-            currentUserLogin = uiState.user?.login,
+            currentUserLogin = uiState.currentUser?.login,
             onDismiss = hub::closeIssueDetail,
             onComment = { hub.commentOnIssue(issueDetail.issue.number, it) },
             onEditIssue = { title, body -> hub.editIssue(issueDetail.issue.number, title, body) },

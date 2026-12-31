@@ -205,4 +205,57 @@ class GitHubExtendedModelsTest {
         )
         assertTrue(subRes.subscribed)
     }
+
+
+    @Test
+    fun `parseOwnerRepoQuery extracts owner and repo from shorthand and GitHub URLs`() {
+        assertEquals("accountofunknown" to "CommitShip", GitHubExtendedApi.parseOwnerRepoQuery("accountofunknown/CommitShip"))
+        assertEquals("JetBrains" to "kotlin", GitHubExtendedApi.parseOwnerRepoQuery("https://github.com/JetBrains/kotlin"))
+        assertEquals("torvalds" to "linux", GitHubExtendedApi.parseOwnerRepoQuery("github.com/torvalds/linux.git/"))
+        assertEquals(null, GitHubExtendedApi.parseOwnerRepoQuery("android jetpack compose"))
+        assertEquals(null, GitHubExtendedApi.parseOwnerRepoQuery(""))
+    }
+
+    @Test
+    fun `decodeReadmeContent decodes multiline base64 README cleanly`() {
+        val decoded = GitHubExtendedApi.decodeReadmeContent(
+            RepoReadmeResponse(name = "README.md", content = "IyBIZWxsb\nw==", encoding = "base64")
+        )
+        assertEquals("# Hello", decoded)
+    }
+
+    @Test
+    fun `RepoSearchResponse and UserSearchResponse deserialize cleanly`() {
+        val repoPayload = """
+            {
+              "total_count": 1,
+              "items": [
+                {
+                  "id": 99,
+                  "name": "CommitShip",
+                  "full_name": "accountofunknown/CommitShip",
+                  "owner": {"login": "accountofunknown"},
+                  "description": "FOSS Android Git client",
+                  "language": "Kotlin",
+                  "stargazers_count": 42,
+                  "forks_count": 5,
+                  "default_branch": "main",
+                  "topics": ["android", "kotlin"]
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsed = json.decodeFromString(RepoSearchResponse.serializer(), repoPayload)
+        assertEquals(1, parsed.items.size)
+        val item = parsed.items.first()
+        assertEquals("Kotlin", item.language)
+        assertEquals(42, item.stargazersCount)
+        assertEquals("accountofunknown/CommitShip", item.toGitHubRepo().fullName)
+
+        val userPayload = """
+            {"total_count": 1, "items": [{"id": 7, "login": "octocat", "type": "User"}]}
+        """.trimIndent()
+        val users = json.decodeFromString(UserSearchResponse.serializer(), userPayload)
+        assertEquals("octocat", users.items.first().login)
+    }
 }

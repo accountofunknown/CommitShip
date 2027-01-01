@@ -2,6 +2,8 @@ package io.commitship.app.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,7 +45,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,6 +67,7 @@ import io.commitship.app.ui.screens.StageDiffScreen
 import io.commitship.app.ui.screens.WorkflowRunDetailSheet
 import io.commitship.app.ui.theme.LocalDiffColors
 import io.commitship.app.ui.theme.MonoCodeStyle
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,6 +115,26 @@ fun CommitShipApp(
             },
         )
         return
+    }
+
+    var backPressedOnce by remember { mutableStateOf(false) }
+    LaunchedEffect(backPressedOnce, uiState.activeTab) {
+        if (backPressedOnce) {
+            delay(2000L)
+            backPressedOnce = false
+        }
+    }
+
+    // Non-home tabs return to Workspace instead of exiting the app
+    BackHandler(enabled = uiState.activeTab != AppTab.REPOS) {
+        backPressedOnce = false
+        viewModel.setActiveTab(AppTab.REPOS)
+    }
+
+    // Home tab uses Predictive-Back-compatible double-back-to-exit guard
+    BackHandler(enabled = uiState.activeTab == AppTab.REPOS && !backPressedOnce) {
+        backPressedOnce = true
+        Toast.makeText(context, "Press back again to exit", Toast.LENGTH_SHORT).show()
     }
 
     val hideChrome = uiState.zenMode && uiState.activeTab == AppTab.EDITOR && uiState.editorSession != null

@@ -291,8 +291,12 @@ private fun CodeEditorWorkspace(
         }
     }
 
-    BackHandler(enabled = isDirty) {
-        requestProtectedExit(onClose)
+    BackHandler(enabled = true) {
+        when {
+            showFindBar -> showFindBar = false
+            uiState.zenMode -> onToggleZenMode()
+            else -> requestProtectedExit(onClose)
+        }
     }
 
     fun applyTextResult(res: io.commitship.core.git.TextEditResult) {

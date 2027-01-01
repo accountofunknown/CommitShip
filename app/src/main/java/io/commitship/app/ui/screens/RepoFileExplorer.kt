@@ -2,6 +2,7 @@ package io.commitship.app.ui.screens
 
 import androidx.compose.foundation.verticalScroll
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -79,6 +80,14 @@ internal fun RepoFileExplorer(
     var showNewFileDialog by remember { mutableStateOf(false) }
     var showTemplatesDialog by remember { mutableStateOf(false) }
     var deleteConfirmPath by remember { mutableStateOf<String?>(null) }
+
+    BackHandler(enabled = searchQuery.isNotEmpty() || currentDir.isNotEmpty()) {
+        if (searchQuery.isNotEmpty()) {
+            searchQuery = ""
+        } else if (currentDir.isNotEmpty()) {
+            currentDir = currentDir.substringBeforeLast('/', "")
+        }
+    }
 
     val exportZipLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip"),

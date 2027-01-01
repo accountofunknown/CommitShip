@@ -83,6 +83,7 @@ android {
         checkReleaseBuilds = false
         htmlReport = true
         xmlReport = true
+        textReport = true
     }
 
     packaging {

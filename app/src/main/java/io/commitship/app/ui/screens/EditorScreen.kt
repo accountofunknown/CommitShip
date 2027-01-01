@@ -785,7 +785,7 @@ private fun CodeEditorWorkspace(
                     if (textFieldValue.text.contains("\r\n")) "CRLF" else "LF"
                 }
                 val gitModeLabel = remember(session.path, uiState.remoteTree) {
-                    uiState.remoteTree[session.path]?.mode
+                    uiState.remoteTree.firstOrNull { it.path == session.path }?.mode
                         ?: if (session.path.endsWith(".sh") || session.path.endsWith("gradlew")) "100755" else "100644"
                 }
                 HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)

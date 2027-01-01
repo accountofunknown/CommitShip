@@ -57,6 +57,8 @@ data class ExploreState(
     val starredRepos: List<RepoSearchItem> = emptyList(),
     val starredPage: Int = 1,
     val hasMoreStarred: Boolean = false,
+    // Session browsing history
+    val recentRepos: List<RepoSearchItem> = emptyList(),
     // Detail sheets
     val selectedRepoDetail: ExploreRepoDetailState? = null,
     val selectedUserDetail: ExploreUserDetailState? = null,
@@ -304,8 +306,12 @@ class ExploreController(
     // --- Repo Detail & README Sheet ---
 
     fun openRepoDetail(repo: RepoSearchItem) {
-        _state.update {
-            it.copy(selectedRepoDetail = ExploreRepoDetailState(repo = repo, loading = true))
+        _state.update { cur ->
+            val updatedRecent = (listOf(repo) + cur.recentRepos.filterNot { it.id == repo.id }).take(6)
+            cur.copy(
+                recentRepos = updatedRecent,
+                selectedRepoDetail = ExploreRepoDetailState(repo = repo, loading = true),
+            )
         }
         scope.launch {
             val readme = try {
@@ -361,9 +367,22 @@ class ExploreController(
                     else {
                         val delta = if (target) 1 else -1
                         val updatedRepo = cur.repo.copy(stargazersCount = (cur.repo.stargazersCount + delta).coerceAtLeast(0))
+                        val updatedStarred = if (target) {
+                            if (s.starredRepos.any { it.id == repo.id }) {
+                                s.starredRepos.map { if (it.id == repo.id) updatedRepo else it }
+                            } else if (s.starredRepos.isNotEmpty()) {
+                                listOf(updatedRepo) + s.starredRepos
+                            } else {
+                                s.starredRepos
+                            }
+                        } else {
+                            s.starredRepos.filterNot { it.id == repo.id }
+                        }
                         s.copy(
                             selectedRepoDetail = cur.copy(repo = updatedRepo, isStarred = target, actionBusy = false),
                             repos = s.repos.map { if (it.id == repo.id) updatedRepo else it },
+                            starredRepos = updatedStarred,
+                            recentRepos = s.recentRepos.map { if (it.id == repo.id) updatedRepo else it },
                         )
                     }
                 }

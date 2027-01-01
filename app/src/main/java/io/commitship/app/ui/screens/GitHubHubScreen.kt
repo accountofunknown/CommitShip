@@ -164,6 +164,7 @@ fun GitHubHubScreen(
                 onDispatchWorkflow = hub::dispatchWorkflow,
                 onInspectRun = hub::openRunInspector,
                 onRerunRun = hub::rerunWorkflowRun,
+                onRerunFailed = hub::rerunFailedJobs,
                 onCancelRun = hub::cancelWorkflowRun,
                 onOpenUrl = onOpenUrl,
             )
@@ -180,6 +181,7 @@ fun GitHubHubScreen(
             HubSection.BRANCHES_COMMITS -> GitBranchesCommitsPane(
                 uiState = uiState,
                 hubState = hubState,
+                onRefresh = hub::refreshActiveSection,
                 onSelectBranch = onSelectBranch,
                 onOpenCreateBranch = { showCreateBranchDialog = true },
                 onOpenMergeBranch = { showMergeBranchDialog = true },
@@ -190,6 +192,7 @@ fun GitHubHubScreen(
             )
             HubSection.PULL_REQUESTS -> PullRequestsPane(
                 hubState = hubState,
+                onRefresh = hub::refreshPullRequests,
                 onFilterChange = hub::setPrFilter,
                 onCreatePr = { showCreatePrDialog = true },
                 onSelectPr = hub::openPullRequestDetail,
@@ -197,6 +200,7 @@ fun GitHubHubScreen(
             )
             HubSection.ISSUES -> IssuesPane(
                 hubState = hubState,
+                onRefresh = hub::refreshIssues,
                 onFilterChange = hub::setIssueFilter,
                 onCreateIssue = { showCreateIssueDialog = true },
                 onSelectIssue = hub::openIssueDetail,
@@ -204,6 +208,7 @@ fun GitHubHubScreen(
             )
             HubSection.DISCUSSIONS -> DiscussionsPane(
                 hubState = hubState,
+                onRefresh = hub::refreshDiscussions,
                 onOpenUrl = onOpenUrl,
             )
             HubSection.CODE_SEARCH -> CodeSearchPane(
@@ -215,6 +220,7 @@ fun GitHubHubScreen(
             HubSection.REPO_TEAM -> RepoTeamPane(
                 uiState = uiState,
                 hubState = hubState,
+                onRefresh = hub::refreshRepoDetailsAndTeam,
                 onToggleStar = hub::toggleStar,
                 onToggleWatch = hub::toggleWatch,
                 onFork = hub::forkCurrentRepo,

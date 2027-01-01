@@ -307,7 +307,9 @@ fun CommitShipApp(
                 AppTab.EXPLORE -> ExploreScreen(
                     exploreState = exploreState,
                     explore = viewModel.explore,
-                    onOpenInWorkspace = { repo -> viewModel.selectRepo(repo) },
+                    onOpenInWorkspace = { repo -> viewModel.selectRepo(repo, AppTab.REPOS) },
+                    onOpenInEditor = { repo -> viewModel.selectRepo(repo, AppTab.EDITOR) },
+                    onOpenInHub = { repo -> viewModel.selectRepo(repo, AppTab.HUB) },
                     onOpenUrl = openUrl,
                 )
                 AppTab.HUB, AppTab.RELEASES_CI -> GitHubHubScreen(

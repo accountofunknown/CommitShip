@@ -287,7 +287,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun selectRepo(repo: GitHubRepo) {
+    fun selectRepo(repo: GitHubRepo, targetTab: AppTab = AppTab.REPOS) {
         workspaceJob?.cancel()
         releasesJob?.cancel()
         editorDraftSaveJob?.cancel()
@@ -304,7 +304,7 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 remoteTree = emptyList(),
                 remoteTreeTruncated = false,
                 repoDefaults = defaults,
-                activeTab = AppTab.REPOS,
+                activeTab = targetTab,
                 stagingOrigin = StagingOrigin.NONE,
                 pruneArmedForZip = false,
                 stagedFiles = emptyMap(),
@@ -334,6 +334,9 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
         hub.resetForRepoChange()
         loadWorkspaceForCurrentRepo()
         refreshReleasesAndCi()
+        if (targetTab == AppTab.HUB) {
+            hub.refreshActiveSection()
+        }
     }
 
     fun selectBranch(branchName: String) {

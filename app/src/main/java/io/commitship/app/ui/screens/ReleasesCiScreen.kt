@@ -69,6 +69,7 @@ fun ActionsCiPane(
     onDispatchWorkflow: (workflowId: Long, workflowName: String) -> Unit,
     onInspectRun: (WorkflowRun) -> Unit,
     onRerunRun: (Long) -> Unit,
+    onRerunFailed: (Long) -> Unit = {},
     onCancelRun: (Long) -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
@@ -129,6 +130,7 @@ fun ActionsCiPane(
                         actionBusy = actionBusy,
                         onInspect = { onInspectRun(run) },
                         onRerun = { onRerunRun(run.id) },
+                        onRerunFailed = { onRerunFailed(run.id) },
                         onCancel = { onCancelRun(run.id) },
                         onOpenLogs = {
                             if (run.htmlUrl.isNotBlank()) onOpenUrl(run.htmlUrl) else onInspectRun(run)
@@ -186,6 +188,7 @@ private fun StitchWorkflowRunCard(
     actionBusy: Boolean,
     onInspect: () -> Unit,
     onRerun: () -> Unit,
+    onRerunFailed: () -> Unit,
     onCancel: () -> Unit,
     onOpenLogs: () -> Unit,
 ) {
@@ -308,6 +311,21 @@ private fun StitchWorkflowRunCard(
                     )
                 }
             }
+            if (!isActive && !isSuccess) {
+                OutlinedButton(
+                    onClick = onRerunFailed,
+                    enabled = !actionBusy,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "Re-run Failed Jobs Only",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
         }
     }
 }
@@ -342,6 +360,7 @@ fun ReleasesTagsPane(
     var pendingEditRelease by remember { mutableStateOf<GitHubRelease?>(null) }
     var pendingDeleteRelease by remember { mutableStateOf<Pair<Long, String>?>(null) }
     var pendingDeleteTag by remember { mutableStateOf<String?>(null) }
+    var showAllTags by remember { mutableStateOf(false) }
 
     PullToRefreshBox(
         isRefreshing = uiState.releasesLoading,
@@ -465,7 +484,8 @@ fun ReleasesTagsPane(
                     )
                 }
             } else {
-                items(uiState.tags.take(15), key = { it.name }) { tag ->
+                val visibleTags = if (showAllTags) uiState.tags else uiState.tags.take(15)
+                items(visibleTags, key = { it.name }) { tag ->
                     Surface(
                         color = MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(10.dp),
@@ -501,6 +521,17 @@ fun ReleasesTagsPane(
                                     modifier = Modifier.size(16.dp),
                                 )
                             }
+                        }
+                    }
+                }
+                if (uiState.tags.size > 15) {
+                    item(key = "toggle_all_tags") {
+                        OutlinedButton(
+                            onClick = { showAllTags = !showAllTags },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(if (showAllTags) "Show fewer tags" else "Show all ${uiState.tags.size} tags")
                         }
                     }
                 }

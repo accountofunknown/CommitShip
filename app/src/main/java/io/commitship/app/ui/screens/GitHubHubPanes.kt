@@ -1,6 +1,10 @@
 package io.commitship.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,6 +36,8 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -62,10 +68,12 @@ import io.commitship.app.ui.theme.LocalDiffColors
 import io.commitship.app.ui.theme.MonoCodeStyle
 
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GitBranchesCommitsPane(
     uiState: CommitShipUiState,
     hubState: GitHubHubState,
+    onRefresh: () -> Unit = {},
     onSelectBranch: (String) -> Unit,
     onOpenCreateBranch: () -> Unit,
     onOpenMergeBranch: () -> Unit,
@@ -87,7 +95,13 @@ internal fun GitBranchesCommitsPane(
                 (c.commit.author?.name?.contains(q, ignoreCase = true) == true)
         }
     }
+    PullToRefreshBox(
+        isRefreshing = uiState.workspaceLoading || hubState.loading,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize(),
+    ) {
     LazyColumn(
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -214,8 +228,10 @@ internal fun GitBranchesCommitsPane(
             )
         }
         items(filteredCommits, key = { it.sha }) { commit ->
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onInspectCommit(commit.sha) },
@@ -255,17 +271,27 @@ internal fun GitBranchesCommitsPane(
             }
         }
     }
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PullRequestsPane(
     hubState: GitHubHubState,
+    onRefresh: () -> Unit = {},
     onFilterChange: (String) -> Unit,
     onCreatePr: () -> Unit,
     onSelectPr: (io.commitship.core.github.GitHubPullRequestItem) -> Unit,
     onLoadMore: () -> Unit,
 ) {
+    val diffColors = LocalDiffColors.current
+    PullToRefreshBox(
+        isRefreshing = hubState.loading,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize(),
+    ) {
     LazyColumn(
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -301,24 +327,69 @@ internal fun PullRequestsPane(
             }
         }
         items(hubState.pullRequests, key = { it.number }) { pr ->
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            val (pillLabel, pillBg, pillFg) = when {
+                pr.merged -> Triple("Merged", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+                pr.draft -> Triple("Draft", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
+                pr.state == "open" -> Triple("Open", diffColors.ciPassBg, diffColors.ciPass)
+                else -> Triple("Closed", diffColors.ciFailBg, diffColors.ciFail)
+            }
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onSelectPr(pr) },
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "#${pr.number} ${pr.title}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Surface(color = pillBg, shape = CircleShape) {
+                            Text(
+                                text = pillLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = pillFg,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
                     Text(
-                        text = "#${pr.number} ${pr.title}",
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "${pr.head.ref} → ${pr.base.ref} · ${pr.state}${if (pr.draft) " (draft)" else ""} · @${pr.user?.login ?: "unknown"}",
+                        text = "${pr.head.ref} → ${pr.base.ref} · @${pr.user?.login ?: "unknown"}",
                         style = MonoCodeStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (pr.labels.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            pr.labels.forEach { lbl ->
+                                Surface(
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    shape = CircleShape,
+                                ) {
+                                    Text(
+                                        text = lbl.name,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -334,17 +405,27 @@ internal fun PullRequestsPane(
             }
         }
     }
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun IssuesPane(
     hubState: GitHubHubState,
+    onRefresh: () -> Unit = {},
     onFilterChange: (String) -> Unit,
     onCreateIssue: () -> Unit,
     onSelectIssue: (io.commitship.core.github.GitHubIssueItem) -> Unit,
     onLoadMore: () -> Unit,
 ) {
+    val diffColors = LocalDiffColors.current
+    PullToRefreshBox(
+        isRefreshing = hubState.loading,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize(),
+    ) {
     LazyColumn(
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -380,21 +461,45 @@ internal fun IssuesPane(
             }
         }
         items(hubState.issues, key = { it.number }) { issue ->
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            val isOpen = issue.state == "open"
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onSelectIssue(issue) },
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "#${issue.number} ${issue.title}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Surface(
+                            color = if (isOpen) diffColors.ciPassBg else diffColors.ciFailBg,
+                            shape = CircleShape,
+                        ) {
+                            Text(
+                                text = if (isOpen) "Open" else "Closed",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isOpen) diffColors.ciPass else diffColors.ciFail,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
                     Text(
-                        text = "#${issue.number} ${issue.title}",
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "${issue.state} · @${issue.user?.login ?: "unknown"} · ${issue.comments} comment(s)",
+                        text = "@${issue.user?.login ?: "unknown"} · ${issue.comments} comment(s)" +
+                            if (issue.assignees.isNotEmpty()) " · → ${issue.assignees.joinToString(", ") { "@${it.login}" }}" else "",
                         style = MonoCodeStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -406,13 +511,13 @@ internal fun IssuesPane(
                             issue.labels.forEach { lbl ->
                                 Surface(
                                     color = MaterialTheme.colorScheme.secondaryContainer,
-                                    shape = MaterialTheme.shapes.small,
+                                    shape = CircleShape,
                                 ) {
                                     Text(
                                         text = lbl.name,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     )
                                 }
                             }
@@ -433,14 +538,23 @@ internal fun IssuesPane(
             }
         }
     }
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DiscussionsPane(
     hubState: GitHubHubState,
+    onRefresh: () -> Unit = {},
     onOpenUrl: (String) -> Unit,
 ) {
+    PullToRefreshBox(
+        isRefreshing = hubState.loading,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize(),
+    ) {
     LazyColumn(
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -454,8 +568,10 @@ internal fun DiscussionsPane(
             }
         }
         items(hubState.discussions, key = { it.number }) { disc ->
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { if (disc.url.isNotBlank()) onOpenUrl(disc.url) },
@@ -503,12 +619,15 @@ internal fun DiscussionsPane(
             }
         }
     }
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun RepoTeamPane(
     uiState: CommitShipUiState,
     hubState: GitHubHubState,
+    onRefresh: () -> Unit = {},
     onToggleStar: () -> Unit,
     onToggleWatch: () -> Unit = {},
     onFork: () -> Unit,
@@ -518,13 +637,21 @@ internal fun RepoTeamPane(
     val detail = hubState.repoDetail
     val repo = uiState.selectedRepo ?: return
     var showEditRepoDialog by remember { mutableStateOf(false) }
+    PullToRefreshBox(
+        isRefreshing = hubState.loading,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize(),
+    ) {
     LazyColumn(
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -532,6 +659,28 @@ internal fun RepoTeamPane(
                     val desc = detail?.description ?: repo.description
                     if (!desc.isNullOrBlank()) {
                         Text(desc, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    val homepageUrl = detail?.homepage?.trim()
+                    if (!homepageUrl.isNullOrBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.clickable { onOpenUrl(homepageUrl) },
+                        ) {
+                            Icon(
+                                Icons.Default.OpenInNew,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = homepageUrl,
+                                style = MonoCodeStyle,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                     if (detail != null) {
                         Text(
@@ -635,8 +784,10 @@ internal fun RepoTeamPane(
             }
         }
         items(hubState.collaborators, key = { it.login }) { c ->
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -659,6 +810,7 @@ internal fun RepoTeamPane(
                 }
             }
         }
+    }
     }
 
     if (showEditRepoDialog) {
@@ -766,8 +918,10 @@ internal fun CodeSearchPane(
                 )
             }
             items(hubState.codeSearchResults, key = { "${it.path}:${it.sha}" }) { item ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onOpenFileInEditor(item.path) },

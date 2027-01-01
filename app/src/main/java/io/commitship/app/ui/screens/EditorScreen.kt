@@ -48,6 +48,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -770,6 +771,48 @@ private fun CodeEditorWorkspace(
                         modifier = fieldModifier,
                     )
                 }
+
+                // Stitch editor status bar: live cursor Ln/Col + UTF-8 / EOL / Git file mode
+                val cursorPos = textFieldValue.selection.start.coerceIn(0, textFieldValue.text.length)
+                val (cursorLine, cursorCol) = remember(textFieldValue.text, cursorPos) {
+                    val before = textFieldValue.text.substring(0, cursorPos)
+                    val ln = before.count { it == '\n' } + 1
+                    val lastNl = before.lastIndexOf('\n')
+                    val col = if (lastNl < 0) cursorPos + 1 else cursorPos - lastNl
+                    ln to col
+                }
+                val eolLabel = remember(textFieldValue.text) {
+                    if (textFieldValue.text.contains("\r\n")) "CRLF" else "LF"
+                }
+                val gitModeLabel = remember(session.path, uiState.remoteTree) {
+                    uiState.remoteTree[session.path]?.mode
+                        ?: if (session.path.endsWith(".sh") || session.path.endsWith("gradlew")) "100755" else "100644"
+                }
+                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Ln $cursorLine, Col $cursorCol",
+                            style = MonoCodeStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "UTF-8 · $eolLabel · $gitModeLabel",
+                            style = MonoCodeStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
 
                 // Touch action bar: Arrow keys + Copy/Cut/Paste + Quick Symbols (with surround-selection)
                 Surface(tonalElevation = 3.dp) {

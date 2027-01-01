@@ -1,0 +1,1 @@
+FOSS Git & GitHub client for atomic commits, code editing, and CI

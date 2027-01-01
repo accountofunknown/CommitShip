@@ -1,0 +1,5 @@
+- Unified compact 44dp StitchSearchBar across Workspace, Explorer, Explore, and Commits
+- Fixed RepoCard date wrapping, CI dot overlap, and Hero Open Editor button wrap
+- Added hierarchical Back navigation across Editor, Explorer, tabs, and double-back exit guard
+- Visual-line-aligned Editor gutter, edge-to-edge IME handling, and smooth scroll-to-cursor
+- Hardened offline Markdown, SVG, HTML, CSV/TSV, JSON, and async raster image previews

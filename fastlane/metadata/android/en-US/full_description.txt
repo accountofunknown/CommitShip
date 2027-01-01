@@ -1,0 +1,8 @@
+CommitShip is a privacy-first, open-source (GPL-3.0) Android Git and GitHub client built with Kotlin and Jetpack Compose.
+
+Key Features:
+- Atomic Multi-File Commits: Import ZIP archives or edit files in-app, inspect unified diffs, guard against stale remote edits and accidentally pasted secrets, and push atomic commits directly to GitHub branches.
+- Mobile Code Editor: Syntax highlighting across 5 editor themes, visual-line-aligned line-number gutter, Find & Replace (with regex), Jump to Line, Undo/Redo, Quick Symbols accessory bar, and multi-tab editing.
+- Offline Multi-Format Previews: Native pure-Compose GitHub-Flavored Markdown renderer, sandboxed HTML preview (JS toggle + console), CSP-hardened SVG viewer with Checker/Light/Dark backdrops, async raster image viewer (PNG, JPG, WebP, GIF, BMP), CSV/TSV table viewer, and JSON/JSONL validator.
+- Full GitHub Hub & Explore: Manage Pull Requests, Issues, Branches, Commits, Releases, GitHub Actions CI runs, Notifications, and browse repositories and user profiles.
+- Strict Privacy & Security: Zero analytics, zero trackers, zero cleartext traffic. All network calls are strictly locked to https://api.github.com, with tokens protected in Android Keystore and wiped on sign-out.

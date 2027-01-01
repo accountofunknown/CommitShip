@@ -9,15 +9,19 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -64,16 +68,21 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -86,6 +95,7 @@ import io.commitship.app.ui.editor.EditorColorTheme
 import io.commitship.app.ui.editor.syntaxPaletteForTheme
 import io.commitship.app.ui.theme.MonoCodeStyle
 import io.commitship.core.git.EditorTextActions
+import kotlinx.coroutines.launch
 
 private val QUICK_SYMBOLS = listOf(
     "Tab" to "    ",
@@ -190,18 +200,30 @@ private fun CodeEditorWorkspace(
         CodeSyntaxVisualTransformation(session.path, palette)
     }
 
-    var textFieldValue by remember(session.path, session.originalContent, session.loading) {
+    var textFieldValue by remember(session.path, session.loading) {
         mutableStateOf(TextFieldValue(session.effectiveContent))
     }
-    LaunchedEffect(session.path, session.draftContent) {
-        val restored = session.draftContent
-        if (restored != null && textFieldValue.text == session.originalContent && restored != textFieldValue.text) {
-            textFieldValue = TextFieldValue(restored, TextRange(restored.length))
+    LaunchedEffect(session.path, session.originalContent, session.draftContent, session.loading) {
+        if (!session.loading) {
+            val target = session.effectiveContent
+            if (textFieldValue.text != target) {
+                val safeCursor = textFieldValue.selection.start.coerceIn(0, target.length)
+                textFieldValue = TextFieldValue(target, TextRange(safeCursor))
+            }
         }
     }
     var pendingExitAction by remember(session.path) { mutableStateOf<(() -> Unit)?>(null) }
-    val undoStack = remember(session.path, session.originalContent) { mutableStateListOf<String>() }
-    val redoStack = remember(session.path, session.originalContent) { mutableStateListOf<String>() }
+    val undoStack = remember(session.path, session.loading) { mutableStateListOf<TextFieldValue>() }
+    val redoStack = remember(session.path, session.loading) { mutableStateListOf<TextFieldValue>() }
+    val verticalScroll = rememberScrollState()
+    val horizontalScroll = rememberScrollState()
+    val coroutineScope = rememberCoroutineScope()
+    var textLayoutResult by remember(session.path) { mutableStateOf<TextLayoutResult?>(null) }
+
+    LaunchedEffect(session.path) {
+        verticalScroll.scrollTo(0)
+        horizontalScroll.scrollTo(0)
+    }
 
     var wordWrap by rememberSaveable { mutableStateOf(true) }
     var fontSizeSp by rememberSaveable { mutableIntStateOf(13) }
@@ -237,11 +259,22 @@ private fun CodeEditorWorkspace(
         }
     }
 
+    fun scrollToOffset(offset: Int) {
+        val layout = textLayoutResult ?: return
+        val maxLen = layout.layoutInput.text.length
+        val safeOffset = offset.coerceIn(0, maxLen)
+        val rect = layout.getCursorRect(safeOffset)
+        val targetY = (rect.top - 120f).toInt().coerceAtLeast(0)
+        coroutineScope.launch {
+            verticalScroll.animateScrollTo(targetY)
+        }
+    }
+
     fun pushEdit(newValue: TextFieldValue) {
         val changed = newValue.text != textFieldValue.text
         if (changed) {
             if (undoStack.size >= 50) undoStack.removeAt(0)
-            undoStack.add(textFieldValue.text)
+            undoStack.add(textFieldValue)
             redoStack.clear()
         }
         textFieldValue = newValue
@@ -291,10 +324,20 @@ private fun CodeEditorWorkspace(
         var targetOffset = 0
         for (i in 0 until targetLine) targetOffset += lines[i].length + 1
         targetOffset += curCol.coerceAtMost(lines[targetLine].length)
-        textFieldValue = textFieldValue.copy(selection = TextRange(targetOffset.coerceIn(0, text.length)))
+        val safeTarget = targetOffset.coerceIn(0, text.length)
+        textFieldValue = textFieldValue.copy(selection = TextRange(safeTarget))
+        scrollToOffset(safeTarget)
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    val logicalLineCount = remember(textFieldValue.text) {
+        textFieldValue.text.count { it == '\n' } + 1
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding(),
+    ) {
         // Multi-file open tabs strip
         if (!uiState.zenMode && uiState.openEditorTabs.size > 1) {
             Surface(tonalElevation = 1.dp) {
@@ -367,10 +410,11 @@ private fun CodeEditorWorkspace(
                 IconButton(
                     onClick = {
                         if (undoStack.isNotEmpty()) {
-                            redoStack.add(textFieldValue.text)
+                            redoStack.add(textFieldValue)
                             val prev = undoStack.removeAt(undoStack.lastIndex)
-                            textFieldValue = TextFieldValue(prev, TextRange(prev.length))
-                            onContentChanged(prev)
+                            textFieldValue = prev
+                            onContentChanged(prev.text)
+                            scrollToOffset(prev.selection.start)
                         }
                     },
                     enabled = undoStack.isNotEmpty(),
@@ -380,10 +424,11 @@ private fun CodeEditorWorkspace(
                 IconButton(
                     onClick = {
                         if (redoStack.isNotEmpty()) {
-                            undoStack.add(textFieldValue.text)
+                            undoStack.add(textFieldValue)
                             val next = redoStack.removeAt(redoStack.lastIndex)
-                            textFieldValue = TextFieldValue(next, TextRange(next.length))
-                            onContentChanged(next)
+                            textFieldValue = next
+                            onContentChanged(next.text)
+                            scrollToOffset(next.selection.start)
                         }
                     },
                     enabled = redoStack.isNotEmpty(),
@@ -623,6 +668,7 @@ private fun CodeEditorWorkspace(
                                     currentMatchIndex = (currentMatchIndex - 1 + matchRanges.size) % matchRanges.size
                                     val r = matchRanges[currentMatchIndex]
                                     textFieldValue = textFieldValue.copy(selection = TextRange(r.first, r.last + 1))
+                                    scrollToOffset(r.first)
                                 }
                             },
                             enabled = matchRanges.isNotEmpty(),
@@ -633,6 +679,7 @@ private fun CodeEditorWorkspace(
                                     currentMatchIndex = (currentMatchIndex + 1) % matchRanges.size
                                     val r = matchRanges[currentMatchIndex]
                                     textFieldValue = textFieldValue.copy(selection = TextRange(r.first, r.last + 1))
+                                    scrollToOffset(r.first)
                                 }
                             },
                             enabled = matchRanges.isNotEmpty(),
@@ -725,14 +772,10 @@ private fun CodeEditorWorkspace(
                 }
             }
             else -> {
-                val verticalScroll = rememberScrollState()
-                val horizontalScroll = rememberScrollState()
-                val lineCount = remember(textFieldValue.text) {
-                    textFieldValue.text.count { it == '\n' } + 1
-                }
                 val editorBg = palette.background ?: MaterialTheme.colorScheme.background
                 val editorFg = palette.foreground ?: MaterialTheme.colorScheme.onSurface
                 val gutterBg = palette.gutterBackground ?: MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                val gutterBorder = MaterialTheme.colorScheme.outlineVariant
 
                 val codeStyle = TextStyle(
                     fontFamily = FontFamily.Monospace,
@@ -741,56 +784,120 @@ private fun CodeEditorWorkspace(
                     color = editorFg,
                 )
 
-                Row(
+                val gutterDigits = logicalLineCount.toString().length.coerceAtLeast(2)
+                val gutterMinWidth = (gutterDigits * (fontSizeSp * 0.65f) + 18f).dp
+                val gutterText = remember(textFieldValue.text, textLayoutResult, wordWrap, logicalLineCount) {
+                    val layout = textLayoutResult
+                    val text = textFieldValue.text
+                    if (!wordWrap || layout == null || layout.layoutInput.text.text != text) {
+                        (1..logicalLineCount).joinToString("\n")
+                    } else {
+                        val sb = StringBuilder(layout.lineCount * (gutterDigits + 1))
+                        var logicalLine = 1
+                        for (visualLine in 0 until layout.lineCount) {
+                            if (visualLine > 0) sb.append('\n')
+                            val startOffset = layout.getLineStart(visualLine)
+                            val isLogicalStart = visualLine == 0 ||
+                                (startOffset > 0 && startOffset <= text.length && text[startOffset - 1] == '\n')
+                            if (isLogicalStart) {
+                                sb.append(logicalLine)
+                                logicalLine++
+                            } else {
+                                sb.append(' ')
+                            }
+                        }
+                        sb.toString()
+                    }
+                }
+
+                BoxWithConstraints(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .background(editorBg)
-                        .verticalScroll(verticalScroll)
-                        .padding(vertical = 8.dp),
+                        .background(editorBg),
                 ) {
-                    Column(
+                    val minViewportHeight = maxHeight
+                    val minCodeWidth = (maxWidth - gutterMinWidth).coerceAtLeast(120.dp)
+
+                    Row(
                         modifier = Modifier
-                            .background(gutterBg)
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                        horizontalAlignment = Alignment.End,
+                            .fillMaxSize()
+                            .verticalScroll(verticalScroll),
                     ) {
-                        val gutterText = remember(lineCount) {
-                            (1..lineCount).joinToString("\n")
+                        Box(
+                            modifier = Modifier
+                                .widthIn(min = gutterMinWidth)
+                                .heightIn(min = minViewportHeight)
+                                .background(gutterBg)
+                                .drawBehind {
+                                    drawLine(
+                                        color = gutterBorder,
+                                        start = Offset(size.width, 0f),
+                                        end = Offset(size.width, size.height),
+                                        strokeWidth = 1.dp.toPx(),
+                                    )
+                                }
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.TopEnd,
+                        ) {
+                            Text(
+                                text = gutterText,
+                                style = codeStyle.copy(
+                                    color = editorFg.copy(alpha = 0.55f),
+                                    textAlign = TextAlign.End,
+                                ),
+                                softWrap = false,
+                            )
                         }
-                        Text(
-                            text = gutterText,
-                            style = codeStyle.copy(color = editorFg.copy(alpha = 0.55f)),
-                        )
-                    }
 
-                    val fieldModifier = if (wordWrap) {
-                        Modifier
-                            .weight(1f)
-                            .padding(horizontal = 10.dp, vertical = 2.dp)
-                    } else {
-                        Modifier
-                            .weight(1f)
-                            .horizontalScroll(horizontalScroll)
-                            .padding(horizontal = 10.dp, vertical = 2.dp)
+                        if (wordWrap) {
+                            BasicTextField(
+                                value = textFieldValue,
+                                onValueChange = ::pushEdit,
+                                textStyle = codeStyle,
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                visualTransformation = visualTransformation,
+                                onTextLayout = { textLayoutResult = it },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = minViewportHeight)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .horizontalScroll(horizontalScroll),
+                            ) {
+                                BasicTextField(
+                                    value = textFieldValue,
+                                    onValueChange = ::pushEdit,
+                                    textStyle = codeStyle,
+                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    visualTransformation = visualTransformation,
+                                    onTextLayout = { textLayoutResult = it },
+                                    modifier = Modifier
+                                        .widthIn(min = minCodeWidth)
+                                        .heightIn(min = minViewportHeight)
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
                     }
-
-                    BasicTextField(
-                        value = textFieldValue,
-                        onValueChange = ::pushEdit,
-                        textStyle = codeStyle,
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        visualTransformation = visualTransformation,
-                        modifier = fieldModifier,
-                    )
                 }
 
-                // Stitch editor status bar: live cursor Ln/Col + UTF-8 / EOL / Git file mode
+                // Stitch editor status bar: zero-allocation live cursor Ln/Col + UTF-8 / EOL / Git file mode
                 val cursorPos = textFieldValue.selection.start.coerceIn(0, textFieldValue.text.length)
                 val (cursorLine, cursorCol) = remember(textFieldValue.text, cursorPos) {
-                    val before = textFieldValue.text.substring(0, cursorPos)
-                    val ln = before.count { it == '\n' } + 1
-                    val lastNl = before.lastIndexOf('\n')
+                    val text = textFieldValue.text
+                    var ln = 1
+                    var lastNl = -1
+                    for (idx in 0 until cursorPos) {
+                        if (text[idx] == '\n') {
+                            ln++
+                            lastNl = idx
+                        }
+                    }
                     val col = if (lastNl < 0) cursorPos + 1 else cursorPos - lastNl
                     ln to col
                 }
@@ -959,7 +1066,9 @@ private fun CodeEditorWorkspace(
             uiState = uiState,
             onSelectPath = { path ->
                 showQuickOpenDialog = false
-                onSwitchTab(path)
+                if (path != session.path) {
+                    requestProtectedExit { onSwitchTab(path) }
+                }
             },
             onDismiss = { showQuickOpenDialog = false },
         )
@@ -978,9 +1087,11 @@ private fun CodeEditorWorkspace(
 
     if (showJumpDialog) {
         EditorJumpToLineDialog(
+            totalLines = logicalLineCount,
             onJump = { target ->
                 val offset = EditorTextActions.offsetForLine(textFieldValue.text, target)
                 textFieldValue = textFieldValue.copy(selection = TextRange(offset))
+                scrollToOffset(offset)
                 showJumpDialog = false
             },
             onDismiss = { showJumpDialog = false },

@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -107,36 +108,49 @@ fun DiffViewerSheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
-                        LazyColumn(
+                        val maxLineChars = remember(textDiff.lines) {
+                            textDiff.lines.maxOfOrNull { it.text.length } ?: 0
+                        }
+                        BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(max = 460.dp),
                         ) {
-                            itemsIndexed(
-                                items = textDiff.lines,
-                                key = { idx, line -> "${idx}_${line.kind.name}_${line.oldLineNumber}_${line.newLineNumber}" },
-                            ) { _, line ->
-                                val (bg, fg, prefix) = when (line.kind) {
-                                    DiffLineKind.ADDED -> Triple(diffColors.addedBg, diffColors.addedFg, "+")
-                                    DiffLineKind.REMOVED -> Triple(diffColors.deletedBg, diffColors.deletedFg, "-")
-                                    DiffLineKind.HUNK_HEADER -> Triple(
-                                        MaterialTheme.colorScheme.surfaceVariant,
-                                        MaterialTheme.colorScheme.primary,
-                                        " ",
-                                    )
-                                    DiffLineKind.CONTEXT -> Triple(
-                                        Color.Transparent,
-                                        MaterialTheme.colorScheme.onSurface,
-                                        " ",
-                                    )
-                                }
-                                Row(
+                            val contentWidth = maxOf(maxWidth, (maxLineChars * 7.8f + 120f).dp)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(horizontalScroll),
+                            ) {
+                                LazyColumn(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(bg)
-                                        .horizontalScroll(horizontalScroll)
-                                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                                        .width(contentWidth)
+                                        .heightIn(max = 460.dp),
                                 ) {
+                                    itemsIndexed(
+                                        items = textDiff.lines,
+                                        key = { idx, line -> "${idx}_${line.kind.name}_${line.oldLineNumber}_${line.newLineNumber}" },
+                                    ) { _, line ->
+                                        val (bg, fg, prefix) = when (line.kind) {
+                                            DiffLineKind.ADDED -> Triple(diffColors.addedBg, diffColors.addedFg, "+")
+                                            DiffLineKind.REMOVED -> Triple(diffColors.deletedBg, diffColors.deletedFg, "-")
+                                            DiffLineKind.HUNK_HEADER -> Triple(
+                                                MaterialTheme.colorScheme.surfaceVariant,
+                                                MaterialTheme.colorScheme.primary,
+                                                " ",
+                                            )
+                                            DiffLineKind.CONTEXT -> Triple(
+                                                Color.Transparent,
+                                                MaterialTheme.colorScheme.onSurface,
+                                                " ",
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(bg)
+                                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                                        ) {
                                     val lineNo = when (line.kind) {
                                         DiffLineKind.HUNK_HEADER -> "         "
                                         else -> String.format(
@@ -153,12 +167,14 @@ fun DiffViewerSheet(
                                         softWrap = false,
                                     )
                                     Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = "$prefix${line.text}",
-                                        style = MonoCodeStyle,
-                                        color = fg,
-                                        softWrap = false,
-                                    )
+                                            Text(
+                                                text = "$prefix${line.text}",
+                                                style = MonoCodeStyle,
+                                                color = fg,
+                                                softWrap = false,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

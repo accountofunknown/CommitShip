@@ -309,7 +309,7 @@ object EditorTextActions {
         var i = 0
         while (i < text.length) {
             val ch = text[i]
-            val next = if (i + 1 < text.length) text[i + 1] else ' '
+            val next = if (i + 1 < text.length) text[i + 1] else '\u0000'
             if (ch == '\n') {
                 line++
                 escaped = false

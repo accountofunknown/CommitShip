@@ -446,7 +446,7 @@ class GitHubApiClient(
         const val ALLOWED_HOST = "api.github.com"
         const val BASE_URL = "https://$ALLOWED_HOST"
         private const val API_VERSION = "2022-11-28"
-        private const val USER_AGENT = "CommitShip/2.7.1 (Android; FOSS)"
+        private const val USER_AGENT = "CommitShip/2.7.2 (Android; FOSS)"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
         fun validateAllowedEndpoint(scheme: String, host: String) {

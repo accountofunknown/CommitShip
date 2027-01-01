@@ -131,25 +131,27 @@ internal fun EditorRenameDialog(
 
 @Composable
 internal fun EditorJumpToLineDialog(
+    totalLines: Int,
     onJump: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var lineInput by remember { mutableStateOf("") }
+    val safeTotal = totalLines.coerceAtLeast(1)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Jump to Line") },
         text = {
             OutlinedTextField(
                 value = lineInput,
-                onValueChange = { lineInput = it.filter(Char::isDigit) },
-                label = { Text("Line number") },
+                onValueChange = { lineInput = it.filter(Char::isDigit).take(7) },
+                label = { Text("Line number (1–$safeTotal)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
         },
         confirmButton = {
             Button(
-                onClick = { onJump(lineInput.toIntOrNull() ?: 1) },
+                onClick = { onJump((lineInput.toIntOrNull() ?: 1).coerceIn(1, safeTotal)) },
                 enabled = lineInput.isNotBlank(),
             ) { Text("Jump") }
         },

@@ -549,7 +549,7 @@ private fun CodeEditorWorkspace(
 
         // Find & Replace collapsible bar with Prev/Next match navigation
         if (showFindBar) {
-            val regexInvalid = useRegex && !EditorTextActions.isValidRegex(findQuery)
+            val regexInvalid = remember(useRegex, findQuery) { useRegex && !EditorTextActions.isValidRegex(findQuery) }
             val matchRanges = remember(textFieldValue.text, findQuery, matchCase, useRegex) {
                 EditorTextActions.findMatchRanges(
                     text = textFieldValue.text,

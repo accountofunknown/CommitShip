@@ -258,4 +258,20 @@ class GitHubExtendedModelsTest {
         val users = json.decodeFromString(UserSearchResponse.serializer(), userPayload)
         assertEquals("octocat", users.items.first().login)
     }
+
+    @Test
+    fun `parseOwnerRepoQuery handles www prefix and query or fragment suffixes`() {
+        assertEquals(
+            "JetBrains" to "compose-multiplatform",
+            GitHubExtendedApi.parseOwnerRepoQuery("https://www.github.com/JetBrains/compose-multiplatform?tab=readme-ov-file#install"),
+        )
+        assertEquals(
+            "accountofunknown" to "CommitShip",
+            GitHubExtendedApi.parseOwnerRepoQuery("www.github.com/accountofunknown/CommitShip.git/"),
+        )
+        assertEquals(
+            "square" to "okhttp",
+            GitHubExtendedApi.parseOwnerRepoQuery("https://github.com/square/okhttp#readme"),
+        )
+    }
 }

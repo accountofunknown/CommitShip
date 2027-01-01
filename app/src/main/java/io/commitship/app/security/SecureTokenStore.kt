@@ -33,7 +33,12 @@ class SecureTokenStore(context: Context) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
         val iv = cipher.iv
-        val ciphertext = cipher.doFinal(trimmed.toByteArray(Charsets.UTF_8))
+        val plainBytes = trimmed.toByteArray(Charsets.UTF_8)
+        val ciphertext = try {
+            cipher.doFinal(plainBytes)
+        } finally {
+            plainBytes.fill(0)
+        }
 
         val encoded = Base64.encodeToString(iv, Base64.NO_WRAP) +
             ":" +
@@ -69,6 +74,12 @@ class SecureTokenStore(context: Context) {
     fun clearToken() = synchronized(lock) {
         cachedToken = null
         prefs.edit().remove(KEY_PAT_BLOB).apply()
+        runCatching {
+            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            if (keyStore.containsAlias(KEY_ALIAS)) {
+                keyStore.deleteEntry(KEY_ALIAS)
+            }
+        }
     }
 
     private fun getOrCreateSecretKey(): SecretKey {

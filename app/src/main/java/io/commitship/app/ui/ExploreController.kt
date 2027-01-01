@@ -78,9 +78,11 @@ class ExploreController(
     val state: StateFlow<ExploreState> = _state.asStateFlow()
 
     private var searchJob: Job? = null
+    private var paginationJob: Job? = null
 
     fun resetAll() {
         searchJob?.cancel()
+        paginationJob?.cancel()
         _state.value = ExploreState()
     }
 
@@ -164,6 +166,7 @@ class ExploreController(
         val effective = effectiveRepoQuery(rawQuery)
         val sort = _state.value.sort
         searchJob?.cancel()
+        paginationJob?.cancel()
         searchJob = scope.launch {
             _state.update { it.copy(loading = true, error = null, hasLoadedInitial = true) }
             try {
@@ -196,11 +199,15 @@ class ExploreController(
         val nextPage = snap.repoPage + 1
         val effective = effectiveRepoQuery(snap.query)
         val sort = snap.sort
-        scope.launch {
+        paginationJob?.cancel()
+        paginationJob = scope.launch {
             _state.update { it.copy(loading = true, error = null) }
             try {
                 val res = extApi.searchRepositories(query = effective, sort = sort, page = nextPage, perPage = 25)
                 _state.update { cur ->
+                    if (effectiveRepoQuery(cur.query) != effective || cur.sort != sort) {
+                        return@update cur
+                    }
                     val seen = cur.repos.mapTo(hashSetOf()) { it.id }
                     val merged = cur.repos + res.items.filter { it.id !in seen }
                     cur.copy(
@@ -225,6 +232,7 @@ class ExploreController(
             return
         }
         searchJob?.cancel()
+        paginationJob?.cancel()
         searchJob = scope.launch {
             _state.update { it.copy(loading = true, error = null, hasLoadedInitial = true) }
             try {
@@ -251,11 +259,15 @@ class ExploreController(
         if (snap.loading || !snap.hasMoreUsers || snap.query.isBlank()) return
         val nextPage = snap.userPage + 1
         val query = snap.query.trim()
-        scope.launch {
+        paginationJob?.cancel()
+        paginationJob = scope.launch {
             _state.update { it.copy(loading = true) }
             try {
                 val res = extApi.searchUsers(query = query, page = nextPage, perPage = 25)
                 _state.update { cur ->
+                    if (cur.query.trim() != query) {
+                        return@update cur
+                    }
                     val seen = cur.users.mapTo(hashSetOf()) { it.login }
                     val merged = cur.users + res.items.filter { it.login !in seen }
                     cur.copy(

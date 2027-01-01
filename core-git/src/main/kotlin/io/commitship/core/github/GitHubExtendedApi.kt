@@ -533,9 +533,14 @@ class GitHubExtendedApi(
             var cleaned = raw.trim()
             if (cleaned.isEmpty()) return null
             cleaned = cleaned
+                .removePrefix("https://www.github.com/")
+                .removePrefix("http://www.github.com/")
                 .removePrefix("https://github.com/")
                 .removePrefix("http://github.com/")
+                .removePrefix("www.github.com/")
                 .removePrefix("github.com/")
+                .substringBefore('?')
+                .substringBefore('#')
                 .trimEnd('/')
                 .removeSuffix(".git")
             val segments = cleaned.split('/')

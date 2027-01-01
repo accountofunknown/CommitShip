@@ -4,15 +4,21 @@ import io.commitship.core.git.RemoteTreeEntry
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.ConnectionSpec
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import okhttp3.RequestBody.Companion.toRequestBody
 import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.toByteString
@@ -349,6 +355,42 @@ class GitHubApiClient(
             executeAndDecode(req)
         }
 
+    internal suspend fun executeCancellable(request: Request): Response =
+        suspendCancellableCoroutine { cont ->
+            val call = client.newCall(request)
+            cont.invokeOnCancellation {
+                call.cancel()
+            }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) {
+                        cont.resumeWithException(e)
+                    }
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    if (cont.isActive) {
+                        cont.resume(response)
+                    } else {
+                        response.close()
+                    }
+                }
+            })
+        }
+
+    internal fun formatApiError(response: Response, raw: String): String {
+        val parsedError = runCatching {
+            json.decodeFromString<GitHubErrorBody>(raw).message
+        }.getOrNull()
+        val baseMsg = parsedError ?: response.message.ifBlank { "HTTP ${response.code}" }
+        val remaining = response.header("X-RateLimit-Remaining")
+        return if (response.code == 403 && remaining == "0") {
+            "GitHub API rate limit exceeded ($baseMsg)"
+        } else {
+            baseMsg
+        }
+    }
+
     internal suspend fun sendNoContent(method: String, url: String, jsonBody: String? = null) =
         withContext(Dispatchers.IO) {
             val builder = Request.Builder().url(url)
@@ -359,48 +401,36 @@ class GitHubApiClient(
                     null
                 }
             builder.method(method, body)
-            client.newCall(builder.build()).execute().use { response ->
+            executeCancellable(builder.build()).use { response ->
                 val raw = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    val parsedError = runCatching {
-                        json.decodeFromString<GitHubErrorBody>(raw).message
-                    }.getOrNull()
-                    val msg = parsedError ?: response.message.ifBlank { "HTTP ${response.code}" }
-                    throw GitHubApiException(response.code, msg)
+                    throw GitHubApiException(response.code, formatApiError(response, raw))
                 }
             }
         }
 
     internal suspend fun checkStatus(url: String): Int = withContext(Dispatchers.IO) {
         val req = Request.Builder().url(url).get().build()
-        client.newCall(req).execute().use { it.code }
+        executeCancellable(req).use { it.code }
     }
 
     internal suspend fun postRawJson(url: String, rawJson: String): String = withContext(Dispatchers.IO) {
         val body = rawJson.toRequestBody(JSON_MEDIA_TYPE)
         val req = Request.Builder().url(url).post(body).build()
-        client.newCall(req).execute().use { response ->
+        executeCancellable(req).use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                val parsedError = runCatching {
-                    json.decodeFromString<GitHubErrorBody>(raw).message
-                }.getOrNull()
-                val msg = parsedError ?: response.message.ifBlank { "HTTP ${response.code}" }
-                throw GitHubApiException(response.code, msg)
+                throw GitHubApiException(response.code, formatApiError(response, raw))
             }
             raw
         }
     }
 
-    internal inline fun <reified T> executeAndDecode(request: Request): T {
-        client.newCall(request).execute().use { response ->
+    internal suspend inline fun <reified T> executeAndDecode(request: Request): T {
+        executeCancellable(request).use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                val parsedError = runCatching {
-                    json.decodeFromString<GitHubErrorBody>(raw).message
-                }.getOrNull()
-                val msg = parsedError ?: response.message.ifBlank { "HTTP ${response.code}" }
-                throw GitHubApiException(response.code, msg)
+                throw GitHubApiException(response.code, formatApiError(response, raw))
             }
             return json.decodeFromString(raw)
         }
@@ -416,7 +446,7 @@ class GitHubApiClient(
         const val ALLOWED_HOST = "api.github.com"
         const val BASE_URL = "https://$ALLOWED_HOST"
         private const val API_VERSION = "2022-11-28"
-        private const val USER_AGENT = "CommitShip/2.6.0 (Android; FOSS)"
+        private const val USER_AGENT = "CommitShip/2.6.1 (Android; FOSS)"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
         fun validateAllowedEndpoint(scheme: String, host: String) {

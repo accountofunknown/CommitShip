@@ -3,6 +3,7 @@ package io.commitship.core.git
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipInputStream
 
 class ZipSecurityException(message: String) : IllegalArgumentException(message)
@@ -357,14 +358,25 @@ object ZipArchiveImporter {
                 }
                 rule.contains('/') -> {
                     if (rule.contains('*')) {
-                        val regexStr = rule.split('*').joinToString("[^/]*") { Regex.escape(it) }
-                        Regex("^$regexStr$").matches(path)
+                        compiledGlobRegex(rule).matches(path)
                     } else {
                         path == rule
                     }
                 }
                 else -> fileName == rule
             }
+        }
+    }
+
+    private val globRegexCache = ConcurrentHashMap<String, Regex>()
+
+    private fun compiledGlobRegex(rule: String): Regex {
+        if (globRegexCache.size > 64) {
+            globRegexCache.clear()
+        }
+        return globRegexCache.computeIfAbsent(rule) { key ->
+            val regexStr = key.split('*').joinToString("[^/]*") { Regex.escape(it) }
+            Regex("^$regexStr$")
         }
     }
 

@@ -372,7 +372,10 @@ internal fun RepoFileExplorer(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     templates.forEach { (title, pathAndBody) ->
-                        Card(
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {

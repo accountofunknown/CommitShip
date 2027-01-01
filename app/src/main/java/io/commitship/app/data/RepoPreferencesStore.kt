@@ -1,6 +1,7 @@
 package io.commitship.app.data
 
 import android.content.Context
+import androidx.core.content.edit
 import io.commitship.core.git.DiffOptions
 import io.commitship.core.git.SyncMode
 import io.commitship.core.git.ZipArchiveImporter
@@ -52,7 +53,7 @@ class RepoPreferencesStore(context: Context) {
     }
 
     fun setThemePreference(pref: ThemePreference) {
-        prefs.edit().putString(KEY_THEME, pref.name).apply()
+        prefs.edit { putString(KEY_THEME, pref.name) }
     }
 
     fun getSafetyGuards(): SafetyGuardPreferences {
@@ -62,7 +63,7 @@ class RepoPreferencesStore(context: Context) {
     }
 
     fun setSafetyGuards(guards: SafetyGuardPreferences) {
-        prefs.edit().putString(KEY_SAFETY_GUARDS, json.encodeToString(guards)).apply()
+        prefs.edit { putString(KEY_SAFETY_GUARDS, json.encodeToString(guards)) }
     }
 
     fun getRepoDefaults(repoFullName: String, fallbackBranch: String = "main"): RepoDefaults {
@@ -75,9 +76,9 @@ class RepoPreferencesStore(context: Context) {
     }
 
     fun saveRepoDefaults(repoFullName: String, defaults: RepoDefaults) {
-        prefs.edit()
-            .putString("$KEY_REPO_PREFIX$repoFullName", json.encodeToString(defaults))
-            .apply()
+        prefs.edit {
+            putString("$KEY_REPO_PREFIX$repoFullName", json.encodeToString(defaults))
+        }
     }
 
     companion object {

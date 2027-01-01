@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.core.content.edit
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -44,7 +45,7 @@ class SecureTokenStore(context: Context) {
             ":" +
             Base64.encodeToString(ciphertext, Base64.NO_WRAP)
 
-        prefs.edit().putString(KEY_PAT_BLOB, encoded).apply()
+        prefs.edit { putString(KEY_PAT_BLOB, encoded) }
         cachedToken = trimmed
     }
 
@@ -73,7 +74,7 @@ class SecureTokenStore(context: Context) {
 
     fun clearToken() = synchronized(lock) {
         cachedToken = null
-        prefs.edit().remove(KEY_PAT_BLOB).apply()
+        prefs.edit { remove(KEY_PAT_BLOB) }
         runCatching {
             val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             if (keyStore.containsAlias(KEY_ALIAS)) {

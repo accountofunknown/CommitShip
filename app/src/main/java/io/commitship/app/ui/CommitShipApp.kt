@@ -1,7 +1,7 @@
 package io.commitship.app.ui
 
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -92,7 +92,7 @@ fun CommitShipApp(
     val openUrl: (String) -> Unit = remember(context) {
         { url ->
             runCatching {
-                val uri = Uri.parse(url.trim())
+                val uri = url.trim().toUri()
                 if (uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()) {
                     context.startActivity(Intent(Intent.ACTION_VIEW, uri))
                 }

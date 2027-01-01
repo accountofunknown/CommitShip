@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -38,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -48,8 +51,21 @@ import io.commitship.app.ui.theme.LocalDiffColors
 import io.commitship.app.ui.theme.MonoCodeStyle
 import io.commitship.core.git.DelimitedTableParser
 import io.commitship.core.git.JsonPreviewFormatter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 val RASTER_IMAGE_EXTENSIONS: Set<String> = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
+
+private val SVG_SCRIPT_REGEX = Regex(
+    "<script\\b[^>]*>.*?</script>",
+    setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+)
+
+private sealed interface DecodedRasterState {
+    data object Loading : DecodedRasterState
+    data class Ready(val bitmap: ImageBitmap, val width: Int, val height: Int) : DecodedRasterState
+    data object Failed : DecodedRasterState
+}
 
 @Composable
 fun RasterImagePreview(
@@ -59,22 +75,28 @@ fun RasterImagePreview(
 ) {
     var backdrop by remember { mutableStateOf("Checker") }
 
-    val decoded = remember(bytes) {
-        runCatching {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            val origW = bounds.outWidth
-            val origH = bounds.outHeight
-            if (origW <= 0 || origH <= 0) return@runCatching null
+    val decodedState by produceState<DecodedRasterState>(
+        initialValue = DecodedRasterState.Loading,
+        key1 = bytes,
+    ) {
+        value = withContext(Dispatchers.Default) {
+            runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                val origW = bounds.outWidth
+                val origH = bounds.outHeight
+                if (origW <= 0 || origH <= 0) return@runCatching DecodedRasterState.Failed
 
-            var sample = 1
-            while ((origW / sample) > 2048 || (origH / sample) > 2048) {
-                sample *= 2
-            }
-            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return@runCatching null
-            Triple(bmp.asImageBitmap(), origW, origH)
-        }.getOrNull()
+                var sample = 1
+                while ((origW / sample) > 2048 || (origH / sample) > 2048) {
+                    sample *= 2
+                }
+                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                    ?: return@runCatching DecodedRasterState.Failed
+                DecodedRasterState.Ready(bmp.asImageBitmap(), origW, origH)
+            }.getOrElse { DecodedRasterState.Failed }
+        }
     }
 
     Column(
@@ -95,7 +117,10 @@ fun RasterImagePreview(
                     else -> "${bytes.size} B"
                 }
             }
-            val dims = decoded?.let { "${it.second}×${it.third} px · $sizeLabel" } ?: sizeLabel
+            val dims = when (val st = decodedState) {
+                is DecodedRasterState.Ready -> "${st.width}×${st.height} px · $sizeLabel"
+                else -> sizeLabel
+            }
             Text(
                 text = dims,
                 style = MonoCodeStyle,
@@ -120,21 +145,30 @@ fun RasterImagePreview(
                     "Dark" -> Box(Modifier.fillMaxSize().background(Color(0xFF101415)))
                     else -> CheckerboardBackdrop(Modifier.fillMaxSize())
                 }
-                if (decoded != null) {
-                    Image(
-                        bitmap = decoded.first,
-                        contentDescription = fileName,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(12.dp),
-                    )
-                } else {
-                    Text(
-                        text = "Unable to decode image ($fileName).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                when (val st = decodedState) {
+                    DecodedRasterState.Loading -> {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(28.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    }
+                    is DecodedRasterState.Ready -> {
+                        Image(
+                            bitmap = st.bitmap,
+                            contentDescription = fileName,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(12.dp),
+                        )
+                    }
+                    DecodedRasterState.Failed -> {
+                        Text(
+                            text = "Unable to decode image ($fileName).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -355,6 +389,7 @@ fun JsonStructuredPreview(
 }
 
 fun renderBackdropSvgToHtml(svg: String, backdrop: String): String {
+    val safeSvg = svg.replace(SVG_SCRIPT_REGEX, "")
     val bgCss = when (backdrop) {
         "Light" -> "background:#ffffff;"
         "Dark" -> "background:#101415;"
@@ -365,12 +400,13 @@ fun renderBackdropSvgToHtml(svg: String, backdrop: String): String {
         <html>
         <head>
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;">
         <style>
         html,body{margin:0;padding:16px;min-height:100vh;box-sizing:border-box;display:flex;align-items:center;justify-content:center;$bgCss}
         svg{max-width:100%;max-height:85vh;height:auto;}
         </style>
         </head>
-        <body>$svg</body>
+        <body>$safeSvg</body>
         </html>
     """.trimIndent()
 }

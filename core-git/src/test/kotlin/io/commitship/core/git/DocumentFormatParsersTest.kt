@@ -97,4 +97,17 @@ class DocumentFormatParsersTest {
         val bad = JsonPreviewFormatter.format("{broken")
         assertFalse(bad.valid)
     }
+
+    @Test
+    fun `MarkdownParser preserves heading immediately following stripped HTML tags`() {
+        val md = listOf(
+            "<p align=\"center\"><img src=\"logo.png\" width=\"120\"/></p>",
+            "## Next Section",
+            "Body paragraph stays intact.",
+        ).joinToString("\n")
+
+        val blocks = MarkdownParser.parseBlocks(md)
+        assertTrue(blocks.any { it is MarkdownBlock.Heading && it.level == 2 && it.text == "Next Section" })
+        assertTrue(blocks.any { it is MarkdownBlock.Paragraph && it.text == "Body paragraph stays intact." })
+    }
 }

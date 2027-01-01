@@ -59,6 +59,36 @@ data class EditorSessionState(
 ) {
     val effectiveContent: String get() = draftContent ?: originalContent
     val hasUnsavedChanges: Boolean get() = draftContent != null && draftContent != originalContent
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (javaClass != other?.javaClass) return false
+        other as EditorSessionState
+        if (path != other.path) return false
+        if (originalContent != other.originalContent) return false
+        if (draftContent != other.draftContent) return false
+        if (openedBaseSha != other.openedBaseSha) return false
+        if (loading != other.loading) return false
+        if (isBinary != other.isBinary) return false
+        if (binaryBytes != null) {
+            if (other.binaryBytes == null) return false
+            if (!binaryBytes.contentEquals(other.binaryBytes)) return false
+        } else if (other.binaryBytes != null) return false
+        if (error != other.error) return false
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = path.hashCode()
+        result = 31 * result + originalContent.hashCode()
+        result = 31 * result + (draftContent?.hashCode() ?: 0)
+        result = 31 * result + (openedBaseSha?.hashCode() ?: 0)
+        result = 31 * result + loading.hashCode()
+        result = 31 * result + isBinary.hashCode()
+        result = 31 * result + (binaryBytes?.contentHashCode() ?: 0)
+        result = 31 * result + (error?.hashCode() ?: 0)
+        return result
+    }
 }
 
 data class DiffViewerState(

@@ -340,24 +340,6 @@ class CodeSyntaxVisualTransformation(
             """.trimIndent()
         }
 
-        fun renderSvgToHtml(svg: String, isDark: Boolean): String {
-            val bg = if (isDark) "#0F172A" else "#F8FAFC"
-            return """
-                <!DOCTYPE html>
-                <html>
-                <head>
-                  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;">
-                  <style>
-                    body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: $bg; padding: 16px; box-sizing: border-box; }
-                    svg { max-width: 100%; height: auto; }
-                  </style>
-                </head>
-                <body>$svg</body>
-                </html>
-            """.trimIndent()
-        }
-
         private fun escapeHtml(text: String): String = text
             .replace("&", "&amp;")
             .replace("<", "&lt;")

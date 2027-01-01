@@ -37,6 +37,7 @@ object MarkdownParser {
     private val HTML_COMMENT_REGEX = Regex("<!--.*?-->", setOf(RegexOption.DOT_MATCHES_ALL))
     private val IMAGE_BADGE_LINE_REGEX = Regex("^\\s*(?:!\\[[^\\]]*]\\([^)]*\\)|\\[!\\[[^\\]]*]\\([^)]*\\)]\\([^)]*\\))\\s*$")
     private val INLINE_IMAGE_REGEX = Regex("!\\[([^\\]]*)]\\([^)]*\\)")
+    private val MULTI_SPACE_REGEX = Regex("\\s{2,}")
 
     fun parseBlocks(markdown: String): List<MarkdownBlock> {
         if (markdown.isBlank()) return emptyList()
@@ -185,6 +186,7 @@ object MarkdownParser {
 
             // Paragraph (coalesce consecutive plain lines)
             val paraLines = mutableListOf<String>()
+            val startI = i
             while (i < lines.size) {
                 val cur = lines[i].trim()
                 if (cur.isEmpty() ||
@@ -208,8 +210,8 @@ object MarkdownParser {
             }
             if (paraLines.isNotEmpty()) {
                 blocks.add(MarkdownBlock.Paragraph(paraLines.joinToString(" ")))
-            } else {
-                // Ensure loop progresses if a line was purely stripped HTML tags
+            } else if (i == startI) {
+                // Guard against zero-progress stalls without skipping the line after stripped HTML
                 i++
             }
         }
@@ -232,7 +234,7 @@ object MarkdownParser {
             .replace("&quot;", "\"")
             .replace("&#39;", "'")
             .replace("&nbsp;", " ")
-            .replace(Regex("\\s{2,}"), " ")
+            .replace(MULTI_SPACE_REGEX, " ")
             .trim()
     }
 

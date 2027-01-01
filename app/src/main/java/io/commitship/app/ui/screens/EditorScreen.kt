@@ -149,6 +149,7 @@ fun EditorScreen(
             onSave = { content -> onSaveEditorContent(session.path, content) },
             onClose = onCloseEditor,
             onToggleZenMode = onToggleZenMode,
+            onOpenUrl = onOpenUrl,
         )
     } else {
         RepoFileExplorer(
@@ -175,6 +176,7 @@ private fun CodeEditorWorkspace(
     onSave: (String) -> Unit,
     onClose: () -> Unit,
     onToggleZenMode: () -> Unit,
+    onOpenUrl: (String) -> Unit = {},
 ) {
     val clipboard = LocalClipboardManager.current
     val isDark = when (uiState.themePreference) {

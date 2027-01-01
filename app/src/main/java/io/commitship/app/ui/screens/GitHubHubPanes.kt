@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CallMerge
@@ -29,7 +30,6 @@ import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -63,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.commitship.app.ui.CommitShipUiState
+import io.commitship.app.ui.components.StitchSearchBar
 import io.commitship.app.ui.GitHubHubState
 import io.commitship.app.ui.theme.LocalDiffColors
 import io.commitship.app.ui.theme.MonoCodeStyle
@@ -218,12 +219,10 @@ internal fun GitBranchesCommitsPane(
             Spacer(Modifier.height(4.dp))
             Text("Recent Commits on ${uiState.selectedBranch} (tap to inspect)", style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(6.dp))
-            OutlinedTextField(
-                value = commitFilter,
-                onValueChange = { commitFilter = it },
-                label = { Text("Filter commits by message, author, or SHA") },
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            StitchSearchBar(
+                query = commitFilter,
+                onQueryChange = { commitFilter = it },
+                placeholder = "Filter commits by message, author, or SHA...",
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -254,6 +253,8 @@ internal fun GitBranchesCommitsPane(
                             text = "${commit.sha.take(7)} · ${commit.commit.author?.name ?: "unknown"}",
                             style = MonoCodeStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
                         IconButton(

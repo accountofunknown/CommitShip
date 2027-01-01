@@ -22,8 +22,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.ChevronRight
@@ -35,7 +33,6 @@ import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Visibility
@@ -50,8 +47,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -67,7 +62,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.commitship.app.ui.ExploreController
@@ -76,6 +70,7 @@ import io.commitship.app.ui.ExploreRepoDetailState
 import io.commitship.app.ui.ExploreState
 import io.commitship.app.ui.ExploreUserDetailState
 import io.commitship.app.ui.components.ComposeMarkdownView
+import io.commitship.app.ui.components.StitchSearchBar
 import io.commitship.app.ui.theme.MonoCodeStyle
 import io.commitship.core.github.GitHubExtendedApi
 import io.commitship.core.github.GitHubRepo
@@ -171,55 +166,26 @@ fun ExploreScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                OutlinedTextField(
-                    value = exploreState.query,
-                    onValueChange = explore::updateQuery,
+                StitchSearchBar(
+                    query = exploreState.query,
+                    onQueryChange = explore::updateQuery,
+                    placeholder = if (exploreState.mode == ExploreMode.REPOSITORIES) {
+                        "Search repos, owner/repo, or URL..."
+                    } else {
+                        "Search GitHub username or org..."
+                    },
+                    onClear = { explore.submitSearch("") },
+                    onSearch = { explore.submitSearch() },
                     modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                    placeholder = {
-                        Text(
-                            text = if (exploreState.mode == ExploreMode.REPOSITORIES) {
-                                "Search repos, owner/repo, or GitHub URL..."
-                            } else {
-                                "Search GitHub username or org..."
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            Icons.Default.Search,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    },
-                    trailingIcon = {
-                        if (exploreState.query.isNotEmpty()) {
-                            IconButton(onClick = { explore.submitSearch("") }) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear search", modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { explore.submitSearch() }),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    ),
                 )
                 FilledTonalButton(
                     onClick = { explore.submitSearch() },
                     enabled = !exploreState.loading,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                    modifier = Modifier.height(44.dp),
                 ) {
-                    Text("Go")
+                    Text("Go", maxLines = 1, softWrap = false)
                 }
             }
         }

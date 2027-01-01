@@ -2,6 +2,7 @@ package io.commitship.app.ui
 
 import androidx.lifecycle.viewModelScope
 import io.commitship.app.data.PersistedEditorDraft
+import io.commitship.app.ui.components.RASTER_IMAGE_EXTENSIONS
 import io.commitship.core.git.FileDiffItem
 import io.commitship.core.git.SecretContentScanner
 import io.commitship.core.git.UnifiedDiffGenerator
@@ -33,6 +34,12 @@ fun CommitShipViewModel.openFileInEditor(path: String) {
     if (staged != null) {
         val isBin = UnifiedDiffGenerator.isBinary(staged.content)
         val baseText = if (isBin) "" else staged.content.decodeToString()
+        val ext = path.substringAfterLast('.', "").lowercase()
+        val previewBytes = if (isBin && ext in RASTER_IMAGE_EXTENSIONS && staged.content.size <= 10 * 1024 * 1024) {
+            staged.content
+        } else {
+            null
+        }
         _uiState.update {
             it.copy(
                 editorSession = EditorSessionState(
@@ -41,6 +48,7 @@ fun CommitShipViewModel.openFileInEditor(path: String) {
                     openedBaseSha = capturedBaseSha,
                     loading = false,
                     isBinary = isBin,
+                    binaryBytes = previewBytes,
                 )
             )
         }
@@ -109,6 +117,11 @@ fun CommitShipViewModel.openFileInEditor(path: String) {
                         openedBaseSha = savedDraft?.openedBaseSha ?: remote.sha,
                         loading = false,
                         isBinary = isBin,
+                        binaryBytes = if (isBin && path.substringAfterLast('.', "").lowercase() in RASTER_IMAGE_EXTENSIONS && bytes.size <= 10 * 1024 * 1024) {
+                            bytes
+                        } else {
+                            null
+                        },
                     ),
                     snackbarMessage = if (restoredDraftText != null) {
                         "Restored unsaved draft for $path"

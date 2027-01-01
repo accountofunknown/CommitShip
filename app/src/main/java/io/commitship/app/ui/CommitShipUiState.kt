@@ -54,6 +54,7 @@ data class EditorSessionState(
     val openedBaseSha: String? = null,
     val loading: Boolean = false,
     val isBinary: Boolean = false,
+    val binaryBytes: ByteArray? = null,
     val error: String? = null,
 ) {
     val effectiveContent: String get() = draftContent ?: originalContent

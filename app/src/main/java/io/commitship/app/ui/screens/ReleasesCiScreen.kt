@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.commitship.app.ui.CommitShipUiState
+import io.commitship.app.ui.components.ComposeMarkdownView
 import io.commitship.app.ui.components.formatRelativeTime
 import io.commitship.app.ui.theme.LocalDiffColors
 import io.commitship.app.ui.theme.MonoCodeStyle
@@ -438,13 +439,11 @@ fun ReleasesTagsPane(
                                 }
                                 val releaseBody = release.body?.trim().orEmpty()
                                 if (releaseBody.isNotEmpty()) {
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = releaseBody,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 3,
-                                        overflow = TextOverflow.Ellipsis,
+                                    Spacer(Modifier.height(6.dp))
+                                    ComposeMarkdownView(
+                                        markdown = releaseBody,
+                                        onOpenUrl = onOpenUrl,
+                                        initialCharLimit = 1200,
                                     )
                                 }
                             }

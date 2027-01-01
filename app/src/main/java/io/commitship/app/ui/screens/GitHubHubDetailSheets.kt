@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import io.commitship.app.ui.IssueDetailState
 import io.commitship.app.ui.PullRequestDetailState
 import io.commitship.app.ui.theme.LocalDiffColors
+import io.commitship.app.ui.components.ComposeMarkdownView
 import io.commitship.app.ui.theme.MonoCodeStyle
 import io.commitship.core.github.CommitDetailResponse
 
@@ -187,7 +188,7 @@ internal fun PullRequestDetailSheet(
                 val prBody = pr.body
                 if (!prBody.isNullOrBlank()) {
                     Spacer(Modifier.height(6.dp))
-                    Text(prBody, style = MaterialTheme.typography.bodyMedium)
+                    ComposeMarkdownView(markdown = prBody, onOpenUrl = onOpenUrl, initialCharLimit = 4000)
                 }
             }
 
@@ -271,7 +272,7 @@ internal fun PullRequestDetailSheet(
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text("@${c.user?.login ?: "unknown"}", style = MonoCodeStyle, color = MaterialTheme.colorScheme.primary)
-                            Text(c.body, style = MaterialTheme.typography.bodySmall)
+                            ComposeMarkdownView(markdown = c.body, onOpenUrl = onOpenUrl, initialCharLimit = 2500)
                         }
                     }
                 }
@@ -421,7 +422,7 @@ internal fun IssueDetailSheet(
                 val issueBody = issue.body
                 if (!issueBody.isNullOrBlank()) {
                     Spacer(Modifier.height(6.dp))
-                    Text(issueBody, style = MaterialTheme.typography.bodyMedium)
+                    ComposeMarkdownView(markdown = issueBody, onOpenUrl = onOpenUrl, initialCharLimit = 4000)
                 }
                 Spacer(Modifier.height(8.dp))
                 if (issue.assignees.isNotEmpty()) {
@@ -472,7 +473,7 @@ internal fun IssueDetailSheet(
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text("@${c.user?.login ?: "unknown"}", style = MonoCodeStyle, color = MaterialTheme.colorScheme.primary)
-                            Text(c.body, style = MaterialTheme.typography.bodySmall)
+                            ComposeMarkdownView(markdown = c.body, onOpenUrl = onOpenUrl, initialCharLimit = 2500)
                         }
                     }
                 }

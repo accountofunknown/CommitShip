@@ -285,6 +285,7 @@ fun CommitShipApp(
                     onCloseEditor = viewModel::closeEditor,
                     onExportStagedZip = viewModel::exportStagedFilesToZip,
                     onToggleZenMode = viewModel::toggleZenMode,
+                    onOpenUrl = openUrl,
                 )
                 AppTab.STAGE_DIFF -> StageDiffScreen(
                     uiState = uiState,

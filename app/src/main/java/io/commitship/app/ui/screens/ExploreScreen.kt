@@ -75,6 +75,7 @@ import io.commitship.app.ui.ExploreMode
 import io.commitship.app.ui.ExploreRepoDetailState
 import io.commitship.app.ui.ExploreState
 import io.commitship.app.ui.ExploreUserDetailState
+import io.commitship.app.ui.components.ComposeMarkdownView
 import io.commitship.app.ui.theme.MonoCodeStyle
 import io.commitship.core.github.GitHubExtendedApi
 import io.commitship.core.github.GitHubRepo
@@ -971,8 +972,9 @@ private fun ExploreRepoDetailSheet(
                                 modifier = Modifier.padding(12.dp),
                             )
                         } else {
-                            NativeMarkdownReadme(
-                                markdown = readmeText.take(6000),
+                            ComposeMarkdownView(
+                                markdown = readmeText,
+                                onOpenUrl = onOpenUrl,
                                 modifier = Modifier.padding(14.dp),
                             )
                         }
@@ -980,88 +982,6 @@ private fun ExploreRepoDetailSheet(
                     Spacer(Modifier.height(24.dp))
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun NativeMarkdownReadme(
-    markdown: String,
-    modifier: Modifier = Modifier,
-) {
-    val lines = remember(markdown) { markdown.lines() }
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        var i = 0
-        while (i < lines.size) {
-            val raw = lines[i]
-            val trimmed = raw.trim()
-            if (trimmed.startsWith("```")) {
-                val codeLines = mutableListOf<String>()
-                i++
-                while (i < lines.size && !lines[i].trim().startsWith("```")) {
-                    codeLines.add(lines[i])
-                    i++
-                }
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = codeLines.joinToString("\n"),
-                        style = MonoCodeStyle,
-                        modifier = Modifier.padding(10.dp),
-                    )
-                }
-            } else if (trimmed.startsWith("# ")) {
-                Text(
-                    text = trimmed.removePrefix("# ").trim(),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-            } else if (trimmed.startsWith("## ")) {
-                Text(
-                    text = trimmed.removePrefix("## ").trim(),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            } else if (trimmed.startsWith("### ")) {
-                Text(
-                    text = trimmed.removePrefix("### ").trim(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            } else if (trimmed.startsWith("> ")) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = cleanInlineMarkdown(trimmed.removePrefix("> ").trim()),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    )
-                }
-            } else if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
-                Text(
-                    text = "• ${cleanInlineMarkdown(trimmed.drop(2).trim())}",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(start = 6.dp),
-                )
-            } else if (trimmed.isNotEmpty() && !trimmed.startsWith("![") && !trimmed.startsWith("[![")) {
-                Text(
-                    text = cleanInlineMarkdown(trimmed),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            i++
         }
     }
 }
@@ -1171,14 +1091,6 @@ private fun ExploreUserSheet(
         }
     }
 }
-
-private val MD_LINK_REGEX = Regex("""\[([^\]]+)\]\(([^)]+)\)""")
-
-private fun cleanInlineMarkdown(line: String): String = line
-    .replace(MD_LINK_REGEX, "$1")
-    .replace("**", "")
-    .replace("__", "")
-    .replace("`", "")
 
 private fun formatCompactCount(count: Int): String = when {
     count >= 1_000_000 -> "%.1fM".format(count / 1_000_000.0)

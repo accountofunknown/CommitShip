@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.commitship.app.data.ThemePreference
 import io.commitship.app.ui.CommitShipUiState
+import io.commitship.app.ui.components.RasterImagePreview
 import io.commitship.app.ui.EditorSessionState
 import io.commitship.app.ui.editor.CodeSyntaxVisualTransformation
 import io.commitship.app.ui.editor.EditorColorTheme
@@ -121,6 +122,7 @@ fun EditorScreen(
     onCloseEditor: () -> Unit,
     onExportStagedZip: (Uri) -> Unit,
     onToggleZenMode: () -> Unit,
+    onOpenUrl: (String) -> Unit = {},
 ) {
     val repo = uiState.selectedRepo
     if (repo == null) {
@@ -216,7 +218,7 @@ private fun CodeEditorWorkspace(
 
     val isDirty = textFieldValue.text != session.originalContent
     val ext = session.path.substringAfterLast('.', "").lowercase()
-    val canPreview = ext in setOf("html", "htm", "md", "markdown", "svg")
+    val canPreview = ext in setOf("html", "htm", "md", "markdown", "svg", "csv", "tsv", "json", "jsonl")
 
     val validation = remember(textFieldValue.text, session.path) {
         if (textFieldValue.text.length <= 60_000) {
@@ -704,11 +706,20 @@ private fun CodeEditorWorkspace(
                 }
             }
             session.isBinary -> {
-                Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "Binary file cannot be edited as text.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                val imgBytes = session.binaryBytes
+                if (imgBytes != null) {
+                    RasterImagePreview(
+                        bytes = imgBytes,
+                        fileName = session.path.substringAfterLast('/'),
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
                     )
+                } else {
+                    Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "Binary file cannot be edited as text.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
             else -> {
@@ -980,6 +991,7 @@ private fun CodeEditorWorkspace(
             ext = ext,
             sourceText = textFieldValue.text,
             isDark = isDark,
+            onOpenUrl = onOpenUrl,
             onDismiss = { showPreview = false },
         )
     }

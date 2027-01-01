@@ -35,6 +35,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.commitship.app.ui.CommitShipUiState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
+import io.commitship.app.ui.components.BackdropSelectorRow
+import io.commitship.app.ui.components.ComposeMarkdownView
+import io.commitship.app.ui.components.DelimitedTablePreview
+import io.commitship.app.ui.components.JsonStructuredPreview
+import io.commitship.app.ui.components.renderBackdropSvgToHtml
 import io.commitship.app.ui.editor.CodeSyntaxVisualTransformation
 import io.commitship.app.ui.theme.MonoCodeStyle
 
@@ -159,17 +166,29 @@ internal fun EditorPreviewBottomSheet(
     ext: String,
     sourceText: String,
     isDark: Boolean,
+    onOpenUrl: (String) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
+    val isHtml = ext == "html" || ext == "htm"
+    val isMarkdown = ext == "md" || ext == "markdown"
+    val isSvg = ext == "svg"
+    val isDelimited = ext == "csv" || ext == "tsv"
+    val isJson = ext == "json" || ext == "jsonl"
+
     val consoleLogs = remember(sourceText) { mutableStateListOf<String>() }
     var viewportMode by remember { mutableStateOf("Full") }
-    val htmlContent = remember(sourceText, ext, isDark) {
-        when (ext) {
-            "md", "markdown" -> CodeSyntaxVisualTransformation.renderMarkdownToHtml(sourceText, isDark)
-            "svg" -> CodeSyntaxVisualTransformation.renderSvgToHtml(sourceText, isDark)
+    var jsEnabled by remember(isHtml) { mutableStateOf(isHtml) }
+    var svgBackdrop by remember { mutableStateOf("Checker") }
+    var markdownUseNative by remember { mutableStateOf(true) }
+
+    val htmlContent = remember(sourceText, ext, isDark, svgBackdrop) {
+        when {
+            isMarkdown -> CodeSyntaxVisualTransformation.renderMarkdownToHtml(sourceText, isDark)
+            isSvg -> renderBackdropSvgToHtml(sourceText, svgBackdrop)
             else -> sourceText
         }
     }
+
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -189,7 +208,52 @@ internal fun EditorPreviewBottomSheet(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(end = 8.dp),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                when {
+                    isHtml -> {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Surface(
+                                onClick = { jsEnabled = !jsEnabled },
+                                color = if (jsEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                                shape = CircleShape,
+                                border = if (jsEnabled) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            ) {
+                                Text(
+                                    text = if (jsEnabled) "JS On" else "JS Off",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (jsEnabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                )
+                            }
+                        }
+                    }
+                    isSvg -> {
+                        BackdropSelectorRow(selected = svgBackdrop, onSelect = { svgBackdrop = it })
+                    }
+                    isMarkdown -> {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(true to "Native", false to "WebView").forEach { (nativeFlag, label) ->
+                                val active = markdownUseNative == nativeFlag
+                                Surface(
+                                    onClick = { markdownUseNative = nativeFlag },
+                                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                                    shape = CircleShape,
+                                    border = if (active) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (isHtml || (isMarkdown && !markdownUseNative)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("Mobile", "Tablet", "Full").forEach { mode ->
                         FilterChip(
                             selected = viewportMode == mode,
@@ -199,45 +263,95 @@ internal fun EditorPreviewBottomSheet(
                     }
                 }
             }
-            val previewModifier = when (viewportMode) {
-                "Mobile" -> Modifier.fillMaxWidth().widthIn(max = 340.dp).height(400.dp).align(Alignment.CenterHorizontally)
-                "Tablet" -> Modifier.fillMaxWidth().widthIn(max = 520.dp).height(400.dp).align(Alignment.CenterHorizontally)
-                else -> Modifier.fillMaxWidth().height(400.dp)
-            }
-            SandboxedHtmlPreview(
-                html = htmlContent,
-                enableJs = ext == "html" || ext == "htm",
-                onConsoleMessage = { msg ->
-                    if (consoleLogs.size >= 200) {
-                        consoleLogs.removeAt(0)
-                    }
-                    consoleLogs.add(msg)
-                },
-                modifier = previewModifier,
-            )
-            if (ext == "html" || ext == "htm") {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.padding(8.dp)) {
-                        Text("JS Console (${consoleLogs.size})", style = MonoCodeStyle)
-                        if (consoleLogs.isEmpty()) {
-                            Text(
-                                text = "No console output yet.",
-                                style = MonoCodeStyle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+
+            when {
+                isMarkdown && markdownUseNative -> {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 440.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(14.dp),
+                        ) {
+                            ComposeMarkdownView(
+                                markdown = sourceText,
+                                onOpenUrl = onOpenUrl,
                             )
-                        } else {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 90.dp)
-                                    .verticalScroll(rememberScrollState()),
-                            ) {
-                                consoleLogs.forEach { entry ->
-                                    Text(entry, style = MonoCodeStyle)
+                        }
+                    }
+                }
+                isDelimited -> {
+                    DelimitedTablePreview(
+                        sourceText = sourceText,
+                        delimiter = if (ext == "tsv") '\t' else ',',
+                    )
+                }
+                isJson -> {
+                    JsonStructuredPreview(
+                        sourceText = sourceText,
+                        isJsonLines = ext == "jsonl",
+                    )
+                }
+                else -> {
+                    val previewModifier = when (viewportMode) {
+                        "Mobile" -> Modifier.fillMaxWidth().widthIn(max = 340.dp).height(400.dp).align(Alignment.CenterHorizontally)
+                        "Tablet" -> Modifier.fillMaxWidth().widthIn(max = 520.dp).height(400.dp).align(Alignment.CenterHorizontally)
+                        else -> Modifier.fillMaxWidth().height(400.dp)
+                    }
+                    SandboxedHtmlPreview(
+                        html = htmlContent,
+                        enableJs = isHtml && jsEnabled,
+                        onConsoleMessage = { msg ->
+                            if (consoleLogs.size >= 200) {
+                                consoleLogs.removeAt(0)
+                            }
+                            consoleLogs.add(msg)
+                        },
+                        modifier = previewModifier,
+                    )
+                    if (isHtml) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("JS Console (${consoleLogs.size})", style = MonoCodeStyle)
+                                    if (consoleLogs.isNotEmpty()) {
+                                        TextButton(onClick = { consoleLogs.clear() }) {
+                                            Text("Clear")
+                                        }
+                                    }
+                                }
+                                if (consoleLogs.isEmpty()) {
+                                    Text(
+                                        text = "No console output yet.",
+                                        style = MonoCodeStyle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                } else {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = 90.dp)
+                                            .verticalScroll(rememberScrollState()),
+                                    ) {
+                                        consoleLogs.forEach { entry ->
+                                            Text(entry, style = MonoCodeStyle)
+                                        }
+                                    }
                                 }
                             }
                         }

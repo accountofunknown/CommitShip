@@ -5,6 +5,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 private val FRACTIONAL_SECONDS_REGEX = Regex("""(\.\d+)(?=[Zz]|[+-]\d{2}:?\d{2}$)""")
+private val OFFSET_COLON_REGEX = Regex("""([+-]\d{2}):(\d{2})$""")
 
 fun formatRelativeTime(isoTimestamp: String?): String {
     if (isoTimestamp.isNullOrBlank()) return ""
@@ -35,8 +36,7 @@ private fun parseIsoEpochMillis(raw: String): Long? {
             }.parse(normalized.uppercase(Locale.US))?.time
         }.getOrNull()
     }
-    // Fallback for explicit numeric offsets like +00:00 or -05:00 (API 24+ supports 'XXX')
-    val compactOffset = normalized.replace(Regex("""([+-]\d{2}):(\d{2})$"""), "$1$2")
+    val compactOffset = OFFSET_COLON_REGEX.replace(normalized, "$1$2")
     return runCatching {
         SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.US).apply {
             isLenient = false

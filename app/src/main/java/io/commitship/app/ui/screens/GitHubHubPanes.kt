@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CallMerge
@@ -881,19 +880,19 @@ internal fun CodeSearchPane(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text("Search code in repository") },
-                    singleLine = true,
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                StitchSearchBar(
+                    query = query,
+                    onQueryChange = { query = it },
+                    placeholder = "Search code in repository...",
+                    onSearch = { if (query.isNotBlank() && !hubState.codeSearchLoading) onSearch(query) },
                     modifier = Modifier.weight(1f),
                 )
                 FilledTonalButton(
                     onClick = { onSearch(query) },
                     enabled = query.isNotBlank() && !hubState.codeSearchLoading,
+                    modifier = Modifier.height(44.dp),
                 ) {
-                    Text("Find")
+                    Text("Find", maxLines = 1, softWrap = false)
                 }
             }
         }

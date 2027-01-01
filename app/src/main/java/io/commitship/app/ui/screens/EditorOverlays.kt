@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.commitship.app.ui.CommitShipUiState
+import io.commitship.app.ui.components.StitchSearchBar
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CircleShape
 import io.commitship.app.ui.components.BackdropSelectorRow
@@ -67,11 +68,10 @@ internal fun EditorQuickOpenDialog(
         title = { Text("Quick Open File") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = quickQuery,
-                    onValueChange = { quickQuery = it },
-                    label = { Text("Filter by path or filename") },
-                    singleLine = true,
+                StitchSearchBar(
+                    query = quickQuery,
+                    onQueryChange = { quickQuery = it },
+                    placeholder = "Filter by path or filename...",
                     modifier = Modifier.fillMaxWidth(),
                 )
                 LazyColumn(modifier = Modifier.heightIn(max = 260.dp)) {

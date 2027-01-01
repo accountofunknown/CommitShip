@@ -31,8 +31,7 @@ class SecureTokenStore(context: Context) {
         val trimmed = rawToken.trim()
         require(trimmed.isNotEmpty()) { "Token cannot be blank" }
 
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+        val cipher = initEncryptCipher()
         val iv = cipher.iv
         val plainBytes = trimmed.toByteArray(Charsets.UTF_8)
         val ciphertext = try {
@@ -47,6 +46,20 @@ class SecureTokenStore(context: Context) {
 
         prefs.edit { putString(KEY_PAT_BLOB, encoded) }
         cachedToken = trimmed
+    }
+
+    private fun initEncryptCipher(): Cipher {
+        return try {
+            Cipher.getInstance(TRANSFORMATION).apply {
+                init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+            }
+        } catch (_: Exception) {
+            // Recover cleanly if an existing Keystore entry was invalidated by OS/lock-screen changes.
+            deleteSecretKeyQuietly()
+            Cipher.getInstance(TRANSFORMATION).apply {
+                init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+            }
+        }
     }
 
     fun getToken(): String? = synchronized(lock) {
@@ -75,6 +88,10 @@ class SecureTokenStore(context: Context) {
     fun clearToken() = synchronized(lock) {
         cachedToken = null
         prefs.edit { remove(KEY_PAT_BLOB) }
+        deleteSecretKeyQuietly()
+    }
+
+    private fun deleteSecretKeyQuietly() {
         runCatching {
             val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             if (keyStore.containsAlias(KEY_ALIAS)) {

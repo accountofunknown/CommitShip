@@ -23,19 +23,21 @@ data class WikiSnapshot(
     val headCommitSha: String,
     val branchRef: String,
     val pages: List<WikiPageItem>,
+    val treeEntries: List<GitWikiClient.GitTreeEntry> = emptyList(),
 )
 
 /**
  * Pure-JVM Git Smart HTTP v1 client for GitHub Repository Wikis
  * (`https://github.com/<owner>/<repo>.wiki.git`).
- * Supports listing, reading, creating, and editing Markdown wiki pages with zero JGit dependency.
+ * Supports listing, reading, creating, and editing Markdown wiki pages with zero JGit dependency,
+ * while preserving all non-Markdown files, images, subfolders, and original Git modes in the root tree.
  */
 class GitWikiClient(
     private val tokenProvider: () -> String?,
     httpClient: OkHttpClient = GitHubApiClient.defaultClient(),
 ) {
     internal data class RawGitObject(val type: Int, val data: ByteArray)
-    internal data class GitTreeEntry(val mode: String, val name: String, val shaHex: String)
+    data class GitTreeEntry(val mode: String, val name: String, val shaHex: String)
 
     private val client = httpClient.newBuilder()
         .addNetworkInterceptor { chain ->
@@ -67,7 +69,7 @@ class GitWikiClient(
             parseUploadPackHeadRef(resp.body?.bytes() ?: ByteArray(0))
         }
         if (headSha.isBlank()) {
-            return@withContext WikiSnapshot("", branchRef, emptyList())
+            return@withContext WikiSnapshot("", branchRef, emptyList(), emptyList())
         }
 
         val bodyBytes = (pktLine("want $headSha\n") + "0000" + pktLine("done\n")).toByteArray(Charsets.US_ASCII)
@@ -84,14 +86,14 @@ class GitWikiClient(
             resp.body?.bytes() ?: ByteArray(0)
         }
         val packStart = indexOfPackHeader(packRaw)
-        if (packStart < 0) return@withContext WikiSnapshot(headSha, branchRef, emptyList())
+        if (packStart < 0) return@withContext WikiSnapshot(headSha, branchRef, emptyList(), emptyList())
         val objects = parsePackfile(packRaw.copyOfRange(packStart, packRaw.size))
-        val commitObj = objects[headSha] ?: return@withContext WikiSnapshot(headSha, branchRef, emptyList())
+        val commitObj = objects[headSha] ?: return@withContext WikiSnapshot(headSha, branchRef, emptyList(), emptyList())
         val treeSha = parseCommitTreeSha(commitObj.data)
-        val treeObj = objects[treeSha] ?: return@withContext WikiSnapshot(headSha, branchRef, emptyList())
+        val treeObj = objects[treeSha] ?: return@withContext WikiSnapshot(headSha, branchRef, emptyList(), emptyList())
         val entries = parseTreeEntries(treeObj.data)
         val pages = entries
-            .filter { it.name.endsWith(".md", ignoreCase = true) || it.name.endsWith(".markdown", ignoreCase = true) }
+            .filter { it.mode != "40000" && (it.name.endsWith(".md", ignoreCase = true) || it.name.endsWith(".markdown", ignoreCase = true)) }
             .mapNotNull { entry ->
                 val blob = objects[entry.shaHex] ?: return@mapNotNull null
                 WikiPageItem(
@@ -102,7 +104,12 @@ class GitWikiClient(
                 )
             }
             .sortedBy { if (it.filename.equals("Home.md", true)) "" else it.filename.lowercase() }
-        WikiSnapshot(headCommitSha = headSha, branchRef = branchRef, pages = pages)
+        WikiSnapshot(
+            headCommitSha = headSha,
+            branchRef = branchRef,
+            pages = pages,
+            treeEntries = entries,
+        )
     }
 
     suspend fun saveWikiPage(
@@ -115,15 +122,13 @@ class GitWikiClient(
         authorName: String,
         authorEmail: String,
     ): String = withContext(Dispatchers.IO) {
-        val cleanFile = filename.trim().let { if (it.endsWith(".md", true)) it else "$it.md" }
+        val cleanFile = filename.trim().let {
+            if (it.endsWith(".md", true) || it.endsWith(".markdown", true)) it else "$it.md"
+        }
         val newBlobBytes = newContent.toByteArray(Charsets.UTF_8)
         val newBlobSha = gitObjectSha("blob", newBlobBytes)
 
-        val entries = snapshot.pages
-            .filterNot { it.filename.equals(cleanFile, ignoreCase = true) }
-            .map { GitTreeEntry("100644", it.filename, it.blobSha) } +
-            GitTreeEntry("100644", cleanFile, newBlobSha)
-
+        val entries = buildUpdatedTreeEntries(snapshot, cleanFile, newBlobSha)
         val treeBytes = buildTreeBytes(entries)
         val treeSha = gitObjectSha("tree", treeBytes)
         val epochSec = System.currentTimeMillis() / 1000L
@@ -178,6 +183,25 @@ class GitWikiClient(
         private const val OBJ_OFS_DELTA = 6
         private const val OBJ_REF_DELTA = 7
 
+        internal fun buildUpdatedTreeEntries(
+            snapshot: WikiSnapshot,
+            cleanFile: String,
+            newBlobSha: String,
+        ): List<GitTreeEntry> {
+            val baseEntries = if (snapshot.treeEntries.isNotEmpty()) {
+                snapshot.treeEntries
+            } else {
+                snapshot.pages.map { GitTreeEntry("100644", it.filename, it.blobSha) }
+            }
+            val existingMatch = baseEntries.firstOrNull {
+                it.mode != "40000" && it.name.equals(cleanFile, ignoreCase = true)
+            }
+            val targetName = existingMatch?.name ?: cleanFile
+            val targetMode = existingMatch?.mode ?: "100644"
+            return baseEntries.filterNot {
+                it.mode != "40000" && it.name.equals(cleanFile, ignoreCase = true)
+            } + GitTreeEntry(targetMode, targetName, newBlobSha)
+        }
 
         internal fun pktLine(s: String): String {
             val len = s.toByteArray(Charsets.UTF_8).size + 4
@@ -225,7 +249,8 @@ class GitWikiClient(
         }
 
         internal fun buildTreeBytes(entries: List<GitTreeEntry>): ByteArray {
-            val sorted = entries.sortedBy { it.name }
+            // Canonical Git tree ordering treats directory entries ("40000") as having a trailing '/'.
+            val sorted = entries.sortedBy { if (it.mode == "40000") "${it.name}/" else it.name }
             val out = ByteArrayOutputStream()
             for (e in sorted) {
                 out.write("${e.mode} ${e.name}\u0000".toByteArray(Charsets.UTF_8))

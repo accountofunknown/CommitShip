@@ -59,6 +59,55 @@ class GitHubTransferSecretsTest {
     }
 
     @Test
+    fun gitWikiClient_savePreservesImagesSubfoldersAndOriginalModes() {
+        val homeOldSha = "1".repeat(40)
+        val homeNewSha = "2".repeat(40)
+        val guideSha = "3".repeat(40)
+        val imageSha = "4".repeat(40)
+        val folderTreeSha = "5".repeat(40)
+        val scriptSha = "6".repeat(40)
+
+        val originalEntries = listOf(
+            GitWikiClient.GitTreeEntry("100644", "Home.md", homeOldSha),
+            GitWikiClient.GitTreeEntry("100644", "Guide.md", guideSha),
+            GitWikiClient.GitTreeEntry("100644", "diagram.png", imageSha),
+            GitWikiClient.GitTreeEntry("40000", "assets", folderTreeSha),
+            GitWikiClient.GitTreeEntry("100755", "build-docs.sh", scriptSha),
+        )
+        val snapshot = WikiSnapshot(
+            headCommitSha = "a".repeat(40),
+            branchRef = "refs/heads/master",
+            pages = listOf(
+                WikiPageItem("Home.md", "Home", "# Old", homeOldSha),
+                WikiPageItem("Guide.md", "Guide", "# Guide", guideSha),
+            ),
+            treeEntries = originalEntries,
+        )
+
+        val updated = GitWikiClient.buildUpdatedTreeEntries(snapshot, "Home.md", homeNewSha)
+        val roundTripped = GitWikiClient.parseTreeEntries(GitWikiClient.buildTreeBytes(updated))
+
+        assertEquals(5, roundTripped.size)
+        val byName = roundTripped.associateBy { it.name }
+        assertEquals(GitWikiClient.GitTreeEntry("100644", "Home.md", homeNewSha), byName["Home.md"])
+        assertEquals(GitWikiClient.GitTreeEntry("100644", "Guide.md", guideSha), byName["Guide.md"])
+        assertEquals(GitWikiClient.GitTreeEntry("100644", "diagram.png", imageSha), byName["diagram.png"])
+        assertEquals(GitWikiClient.GitTreeEntry("40000", "assets", folderTreeSha), byName["assets"])
+        assertEquals(GitWikiClient.GitTreeEntry("100755", "build-docs.sh", scriptSha), byName["build-docs.sh"])
+    }
+
+    @Test
+    fun gitWikiClient_buildTreeBytesSortsDirectoriesCanonically() {
+        val entries = listOf(
+            GitWikiClient.GitTreeEntry("40000", "docs", "a".repeat(40)),
+            GitWikiClient.GitTreeEntry("100644", "docs-guide.md", "b".repeat(40)),
+        )
+        val roundTripped = GitWikiClient.parseTreeEntries(GitWikiClient.buildTreeBytes(entries))
+        // '-' (0x2D) < '/' (0x2F), so "docs-guide.md" must precede "docs/" in canonical Git tree order.
+        assertEquals(listOf("docs-guide.md", "docs"), roundTripped.map { it.name })
+    }
+
+    @Test
     fun summarizeZipEntries_readsInMemoryArtifactZip() {
         val baos = ByteArrayOutputStream()
         ZipOutputStream(baos).use { zos ->

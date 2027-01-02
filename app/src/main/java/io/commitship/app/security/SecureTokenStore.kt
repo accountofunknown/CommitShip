@@ -71,9 +71,11 @@ class SecureTokenStore(context: Context) {
         val encoded = encryptBlob(trimmed)
         val existing = prefs.getStringSet(KEY_ACCOUNT_LOGINS, emptySet()).orEmpty().toMutableSet()
         existing.add(cleanLogin)
+        val currentHost = prefs.getString(KEY_ACTIVE_HOST, "github.com") ?: "github.com"
         prefs.edit {
             putString(KEY_PAT_BLOB, encoded)
             putString("$KEY_ACCOUNT_PREFIX${cleanLogin.lowercase()}", encoded)
+            putString("$KEY_ACCOUNT_HOST_PREFIX${cleanLogin.lowercase()}", currentHost)
             putStringSet(KEY_ACCOUNT_LOGINS, existing)
             putString(KEY_ACTIVE_ACCOUNT, cleanLogin)
         }
@@ -139,14 +141,22 @@ class SecureTokenStore(context: Context) {
         val displayHost = if (normalized == GitHubApiClient.BASE_URL) "github.com" else {
             normalized.removePrefix("https://").substringBefore('/')
         }
-        val activeLogin = prefs.getString(KEY_ACTIVE_ACCOUNT, null)
         prefs.edit {
             putString(KEY_ACTIVE_HOST, displayHost)
-            if (!activeLogin.isNullOrBlank()) {
-                putString("$KEY_ACCOUNT_HOST_PREFIX${activeLogin.lowercase()}", displayHost)
-            }
         }
         displayHost
+    }
+
+    /**
+     * Clears only the active session token without deleting other saved accounts from the vault.
+     * Used when switching to a different GitHub/GHES host so a previous host's PAT is never sent there.
+     */
+    fun clearActiveSession() = synchronized(lock) {
+        cachedToken = null
+        prefs.edit {
+            remove(KEY_PAT_BLOB)
+            remove(KEY_ACTIVE_ACCOUNT)
+        }
     }
 
     fun getActiveHost(): String = synchronized(lock) {

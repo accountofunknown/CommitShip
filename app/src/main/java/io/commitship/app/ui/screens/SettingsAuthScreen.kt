@@ -398,7 +398,7 @@ fun SettingsAuthScreen(
                         )
                     }
                     Text(
-                        text = "Connect github.com or an HTTPS-only GitHub Enterprise Server host (e.g. git.corp.dev).",
+                        text = "Connect github.com or an HTTPS-only GitHub Enterprise Server host (e.g. git.corp.dev). Switching hosts clears the active session so your previous token is never sent to a different host.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

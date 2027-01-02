@@ -12,7 +12,7 @@ FOSS Android utility (GPL-3.0-or-later) for pushing clean, atomic Git commits di
   - **Safe Unwrapping & Secret Blocklist** avoids unwrapping folders that already exist in the target repo, rejects path-traversal/zip-bomb archives, and blocks accidental uploads of keystores, `.env`, `local.properties`, and `build/` directories.
 - **Executable Bit Preservation & Conflict Guard**: Automatically assigns Git mode `100755` to `gradlew`, `*.sh`, and existing executable remote files, and verifies remote `HEAD` has not moved before committing (never force-pushes by default).
 - **Explore & Browse GitHub**: Discover and search public repositories with topic/language filters, sort options, direct `owner/repo` or GitHub URL jump, Users & Orgs profile + repo browsing, personal Starred repos, native pure-Compose GFM Markdown README viewer, Star/Watch/Fork toggles, and one-tap open into Workspace, Code Editor, or GitHub Hub.
-- **Full GitHub Hub & Live CI**: Manage Pull Requests (files, comments, reviews, edit title/body, update branch, merge, labels), Issues (edit title/body, self-assign/unassign, labels, comments), Discussions, Branches (create, compare, merge, delete), Repository Code Search, Notifications inbox, Tags (create & delete), GitHub Releases (create, edit, delete), Repository Settings (star, watch, fork, edit description/homepage/topics), and GitHub Actions workflows (dispatch, job/step status, artifact metadata, re-run all or failed jobs only, cancel, and one-tap browser links for full logs & downloads) directly in-app.
+- **Full GitHub Hub & Live CI**: Manage Pull Requests (files, comments, reviews, edit title/body, update branch, merge, labels), Issues (edit title/body, self-assign/unassign, labels, comments), Discussions, Branches (create, compare, merge, delete), Repository Code Search, Notifications inbox, Tags (create & delete), GitHub Releases (create, edit, delete), Repository Settings (star, watch, fork, edit description/homepage/topics), and GitHub Actions workflows (dispatch, job/step status, artifact metadata, re-run all or failed jobs only, cancel, and raw log/artifact inspection) directly in-app.
 
 ## Setup & GitHub Token Permissions
 1. Install the signed APK from GitHub Releases (when tagged) or the latest GitHub Actions build artifact.
@@ -22,12 +22,13 @@ FOSS Android utility (GPL-3.0-or-later) for pushing clean, atomic Git commits di
 3. Open CommitShip, paste your PAT, and tap **Sign In**. The token is encrypted at rest with **Android Keystore (AES-256-GCM)** and never stored in plaintext or backed up.
 
 ## Security & Privacy
-- `network_security_config.xml` blocks cleartext HTTP traffic (`cleartextTrafficPermitted="false"`), and `GitHubApiClient`'s OkHttp interceptor strictly restricts all requests to `https://api.github.com`.
+- `network_security_config.xml` blocks all cleartext HTTP traffic (`cleartextTrafficPermitted="false"`).
+- `GitHubApiClient`'s OkHttp interceptor restricts API requests strictly to `https://api.github.com` by default, or to a user-configured HTTPS-only GitHub Enterprise Server (GHES) host. Switching hosts clears the active session token so a token from one host is never sent to another.
 - Zero analytics, ads, trackers, or third-party servers.
 - `FLAG_SECURE` enabled on token/settings screens; Android cloud/device backups disabled.
 
 ## Architecture & Packaging
-- `:core-git` — Pure JVM Kotlin module: `GitBlobHasher`, `ZipArchiveImporter`, `TreeDiffEngine`, `UnifiedDiffGenerator`, `ConflictGuard`, `StaleEditDetector`, `EditorTextActions`, `DocumentFormatParsers`, `GitHubApiClient`, and `AtomicCommitOrchestrator`.
+- `:core-git` — Pure JVM Kotlin module: `GitBlobHasher`, `ZipArchiveImporter`, `TreeDiffEngine`, `UnifiedDiffGenerator`, `ConflictGuard`, `StaleEditDetector`, `EditorTextActions`, `DocumentFormatParsers`, `GitHubApiClient`, `GitWikiClient`, `SealedBoxCrypto`, and `AtomicCommitOrchestrator`.
 - `:app` — Jetpack Compose + Material 3 Android app (`io.commitship.app`) with Android Keystore PAT storage (`SecureTokenStore`), monochrome adaptive launcher icon, and F-Droid reproducible build configuration (`dependenciesInfo` & `vcsInfo` stripped, Fastlane metadata in `fastlane/metadata/android/en-US/`).
 - Release history is tracked in [CHANGELOG.md](CHANGELOG.md).
 

@@ -275,16 +275,47 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
 
     fun setActiveHost(rawHost: String) {
         viewModelScope.launch {
+            val previousHost = _uiState.value.activeHost
+            val wasSignedIn = _uiState.value.hasToken
             runCatching {
-                withContext(Dispatchers.IO) { tokenStore.setActiveHost(rawHost) }
-            }.onSuccess { displayHost ->
+                withContext(Dispatchers.IO) {
+                    val displayHost = tokenStore.setActiveHost(rawHost)
+                    val hostChanged = !displayHost.equals(previousHost, ignoreCase = true)
+                    if (hostChanged && wasSignedIn) {
+                        tokenStore.clearActiveSession()
+                    }
+                    displayHost to hostChanged
+                }
+            }.onSuccess { (displayHost, hostChanged) ->
                 val hosts = withContext(Dispatchers.IO) { tokenStore.listAccountHosts() }
-                _uiState.update {
-                    it.copy(
-                        activeHost = displayHost,
-                        savedAccountHosts = hosts,
-                        snackbarMessage = "Active host set to $displayHost (HTTPS only)",
-                    )
+                if (hostChanged && wasSignedIn) {
+                    workspaceJob?.cancel()
+                    releasesJob?.cancel()
+                    editorDraftSaveJob?.cancel()
+                    draftWriteVersion.incrementAndGet()
+                    blobCache.clear()
+                    hub.resetAll()
+                    explore.resetAll()
+                    _uiState.update {
+                        CommitShipUiState(
+                            themePreference = it.themePreference,
+                            safetyGuards = it.safetyGuards,
+                            hasToken = false,
+                            savedAccounts = it.savedAccounts,
+                            activeHost = displayHost,
+                            savedAccountHosts = hosts,
+                            showSettingsAuth = true,
+                            snackbarMessage = "Host set to $displayHost (HTTPS only). Sign in with a token for $displayHost.",
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            activeHost = displayHost,
+                            savedAccountHosts = hosts,
+                            snackbarMessage = "Active host set to $displayHost (HTTPS only)",
+                        )
+                    }
                 }
             }.onFailure { err ->
                 _uiState.update {

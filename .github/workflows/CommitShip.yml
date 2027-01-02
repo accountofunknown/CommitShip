@@ -83,6 +83,27 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/release-keystore.p12"
 
+      - name: Verify minified Release APK (DEX, manifest & signature)
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          [ -f "$APK" ] || APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          test -f "$APK"
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME/build-tools"/* | sort -V | tail -n 1)
+          echo "Using build-tools: $BUILD_TOOLS"
+          # Ensure eager WorkManagerInitializer was stripped from merged release manifest
+          if "$BUILD_TOOLS/aapt2" dump xmltree "$APK" --file AndroidManifest.xml | grep -q "WorkManagerInitializer"; then
+            echo "::error::WorkManagerInitializer must not be present in merged release AndroidManifest.xml"
+            exit 1
+          fi
+          # Verify critical entry-point classes survived R8 minification
+          DEX_CLASSES=$("$BUILD_TOOLS/dexdump" -f "$APK" | grep "Class descriptor")
+          for cls in             "Lio/commitship/app/CommitShipApplication;"             "Lio/commitship/app/MainActivity;"             "Lio/commitship/app/CrashReportActivity;"             "Lio/commitship/app/os/CommitShipPollWorker;"             "Lio/commitship/app/widget/CommitShipAppWidgetProvider;"             "Lio/commitship/app/widget/CommitShipContributionWidgetProvider;"; do
+            echo "$DEX_CLASSES" | grep -q "$cls" || { echo "::error::Missing R8-kept class $cls in Release APK"; exit 1; }
+          done
+          if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
+            "$BUILD_TOOLS/apksigner" verify --print-certs "$APK"
+          fi
+
       - name: Package Release & Debug APKs separately
         id: pkg
         run: |

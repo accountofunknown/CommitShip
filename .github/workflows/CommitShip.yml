@@ -193,6 +193,8 @@ jobs:
       contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      ANDROID_AVD_HOME: /home/runner/.android/avd
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -224,9 +226,11 @@ jobs:
 
       - name: Install Android 34 emulator image and create AVD
         run: |
+          mkdir -p "$ANDROID_AVD_HOME"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "emulator" "system-images;android-34;default;x86_64"
           echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force -n commitship_api34 -k "system-images;android-34;default;x86_64" --device "pixel_6"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -qx "commitship_api34"
 
       - name: Boot Android emulator and run connectedDebugAndroidTest
         run: |

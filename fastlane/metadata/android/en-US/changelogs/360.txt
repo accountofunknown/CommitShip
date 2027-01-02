@@ -1,0 +1,5 @@
+v3.6.0 — OAuth Device Flow, Encrypted Secrets, Wiki & Asset Transfers:
+- OAuth Device Flow pairing (github.com/login/device) without PAT paste
+- Actions Secrets create/update/delete with pure-Kotlin X25519 SealedBox crypto
+- Repository Wiki list, read, create & edit via pure-JVM Git Smart HTTP
+- Release asset binary upload (uploads.github.com) & safe-redirect artifact ZIP / raw job log viewer

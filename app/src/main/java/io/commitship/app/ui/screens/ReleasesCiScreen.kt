@@ -56,6 +56,8 @@ import io.commitship.app.ui.components.ComposeMarkdownView
 import io.commitship.app.ui.components.formatRelativeTime
 import io.commitship.app.ui.theme.LocalDiffColors
 import io.commitship.app.ui.theme.MonoCodeStyle
+import androidx.compose.material.icons.filled.AutoAwesome
+import io.commitship.core.github.GeneratedReleaseNotes
 import io.commitship.core.github.GitHubRelease
 import io.commitship.core.github.RepoWorkflowItem
 import io.commitship.core.github.WorkflowRun
@@ -72,10 +74,13 @@ fun ActionsCiPane(
     onRerunRun: (Long) -> Unit,
     onRerunFailed: (Long) -> Unit = {},
     onCancelRun: (Long) -> Unit,
+    onDeleteRun: (Long) -> Unit = {},
+    onOpenDeploymentsAndVars: () -> Unit = {},
     onOpenUrl: (String) -> Unit,
 ) {
     val activeWorkflows = remember(workflows) { workflows.filter { it.state == "active" } }
     var showDispatchDialog by remember { mutableStateOf(false) }
+    var pendingDeleteRunId by remember { mutableStateOf<Long?>(null) }
 
     PullToRefreshBox(
         isRefreshing = uiState.releasesLoading,
@@ -108,6 +113,16 @@ fun ActionsCiPane(
                 }
             }
 
+            item(key = "deployments_vars_cta") {
+                OutlinedButton(
+                    onClick = onOpenDeploymentsAndVars,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Deployments, Environments & Variables")
+                }
+            }
+
             if (uiState.workflowRuns.isEmpty()) {
                 item(key = "empty_runs") {
                     Surface(
@@ -133,6 +148,7 @@ fun ActionsCiPane(
                         onRerun = { onRerunRun(run.id) },
                         onRerunFailed = { onRerunFailed(run.id) },
                         onCancel = { onCancelRun(run.id) },
+                        onDelete = { pendingDeleteRunId = run.id },
                         onOpenLogs = {
                             if (run.htmlUrl.isNotBlank()) onOpenUrl(run.htmlUrl) else onInspectRun(run)
                         },
@@ -181,6 +197,26 @@ fun ActionsCiPane(
             },
         )
     }
+
+    pendingDeleteRunId?.let { runId ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteRunId = null },
+            title = { Text("Delete Workflow Run?") },
+            text = { Text("This permanently deletes workflow run #$runId and its logs from GitHub Actions.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteRun(runId)
+                        pendingDeleteRunId = null
+                    },
+                    enabled = !actionBusy,
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteRunId = null }) { Text("Cancel") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -191,6 +227,7 @@ private fun StitchWorkflowRunCard(
     onRerun: () -> Unit,
     onRerunFailed: () -> Unit,
     onCancel: () -> Unit,
+    onDelete: () -> Unit = {},
     onOpenLogs: () -> Unit,
 ) {
     val diffColors = LocalDiffColors.current
@@ -311,6 +348,19 @@ private fun StitchWorkflowRunCard(
                         color = if (isActive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                     )
                 }
+                if (!isActive) {
+                    IconButton(
+                        onClick = onDelete,
+                        enabled = !actionBusy,
+                    ) {
+                        Icon(
+                            Icons.Default.Delete,
+                            contentDescription = "Delete workflow run",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
             }
             if (!isActive && !isSuccess) {
                 OutlinedButton(
@@ -336,6 +386,7 @@ private fun StitchWorkflowRunCard(
 fun ReleasesTagsPane(
     uiState: CommitShipUiState,
     actionBusy: Boolean = false,
+    releaseNotesLoading: Boolean = false,
     onRefresh: () -> Unit,
     onUpdateRelease: (
         releaseId: Long,
@@ -355,6 +406,7 @@ fun ReleasesTagsPane(
         draft: Boolean,
         prerelease: Boolean,
     ) -> Unit,
+    onGenerateReleaseNotes: (tagName: String, onResult: (GeneratedReleaseNotes) -> Unit) -> Unit = { _, _ -> },
     onOpenUrl: (String) -> Unit,
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -540,6 +592,8 @@ fun ReleasesTagsPane(
 
     if (showCreateDialog) {
         CreateTagReleaseDialog(
+            releaseNotesLoading = releaseNotesLoading,
+            onGenerateNotes = onGenerateReleaseNotes,
             onDismiss = { showCreateDialog = false },
             onConfirm = { tag, title, notes, createRelease, draft, prerelease ->
                 showCreateDialog = false
@@ -650,6 +704,8 @@ fun ReleasesTagsPane(
 
 @Composable
 private fun CreateTagReleaseDialog(
+    releaseNotesLoading: Boolean = false,
+    onGenerateNotes: (tagName: String, onResult: (GeneratedReleaseNotes) -> Unit) -> Unit = { _, _ -> },
     onDismiss: () -> Unit,
     onConfirm: (
         tagName: String,
@@ -698,6 +754,24 @@ private fun CreateTagReleaseDialog(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    OutlinedButton(
+                        onClick = {
+                            onGenerateNotes(tagName) { generated ->
+                                if (title.isBlank() && generated.name.isNotBlank()) {
+                                    title = generated.name
+                                }
+                                if (generated.body.isNotBlank()) {
+                                    notes = generated.body
+                                }
+                            }
+                        },
+                        enabled = tagName.isNotBlank() && !releaseNotesLoading,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (releaseNotesLoading) "Generating Notes..." else "Auto-Generate Notes")
+                    }
                     OutlinedTextField(
                         value = notes,
                         onValueChange = { notes = it },

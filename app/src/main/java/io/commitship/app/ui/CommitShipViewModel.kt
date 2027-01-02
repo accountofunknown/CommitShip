@@ -39,12 +39,16 @@ import kotlinx.coroutines.withContext
 class CommitShipViewModel(application: Application) : AndroidViewModel(application) {
 
     private val tokenStore = SecureTokenStore(application)
+    fun currentToken(): String? = tokenStore.loadToken()
     private val prefsStore = RepoPreferencesStore(application)
     internal val draftStore = StagingDraftStore(application)
     internal val draftMutex = Mutex()
     internal var editorDraftSaveJob: Job? = null
-    internal val api = GitHubApiClient(tokenProvider = { tokenStore.getToken() })
-    private val extApi = GitHubExtendedApi(api)
+    internal val api = GitHubApiClient(
+        tokenProvider = { tokenStore.getToken() },
+        apiBaseUrlProvider = { tokenStore.getActiveApiBaseUrl() },
+    )
+    internal val extApi = GitHubExtendedApi(api)
     private val orchestrator = AtomicCommitOrchestrator(api)
 
     internal val blobCache = LinkedHashMap<String, ByteArray>(64, 0.75f, true)
@@ -67,6 +71,9 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
             themePreference = prefsStore.getThemePreference(),
             safetyGuards = prefsStore.getSafetyGuards(),
             hasToken = initiallyHasToken,
+            savedAccounts = tokenStore.listSavedAccounts(),
+            activeHost = tokenStore.getActiveHost(),
+            savedAccountHosts = tokenStore.listAccountHosts(),
             showSettingsAuth = !initiallyHasToken,
         )
     )
@@ -176,10 +183,15 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                 }
                 savedNewToken = true
                 val user = api.getAuthenticatedUser()
+                withContext(Dispatchers.IO) {
+                    tokenStore.saveAccountToken(user.login, trimmed)
+                }
+                val accounts = withContext(Dispatchers.IO) { tokenStore.listSavedAccounts() }
                 _uiState.update {
                     it.copy(
                         hasToken = true,
                         currentUser = user,
+                        savedAccounts = accounts,
                         authLoading = false,
                         showSettingsAuth = false,
                         snackbarMessage = "Signed in as @${user.login}",
@@ -206,6 +218,77 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                         authLoading = false,
                         authError = e.message ?: "Authentication failed",
                     )
+                }
+            }
+        }
+    }
+
+    fun switchAccount(login: String) {
+        viewModelScope.launch {
+            val switched = withContext(Dispatchers.IO) { tokenStore.switchAccount(login) }
+            if (!switched) {
+                _uiState.update { it.copy(snackbarMessage = "Could not load token for @$login") }
+                return@launch
+            }
+            workspaceJob?.cancel()
+            releasesJob?.cancel()
+            editorDraftSaveJob?.cancel()
+            draftWriteVersion.incrementAndGet()
+            blobCache.clear()
+            hub.resetAll()
+            explore.resetAll()
+            val accounts = withContext(Dispatchers.IO) { tokenStore.listSavedAccounts() }
+            _uiState.update {
+                CommitShipUiState(
+                    themePreference = it.themePreference,
+                    safetyGuards = it.safetyGuards,
+                    hasToken = true,
+                    savedAccounts = accounts,
+                    showSettingsAuth = false,
+                    snackbarMessage = "Switched account to @$login",
+                )
+            }
+            refreshAccountAndRepos()
+        }
+    }
+
+    fun removeSavedAccount(login: String) {
+        viewModelScope.launch {
+            val nextActive = withContext(Dispatchers.IO) { tokenStore.removeAccount(login) }
+            val accounts = withContext(Dispatchers.IO) { tokenStore.listSavedAccounts() }
+            if (nextActive == null) {
+                signOut()
+            } else {
+                blobCache.clear()
+                hub.resetAll()
+                explore.resetAll()
+                _uiState.update {
+                    it.copy(
+                        savedAccounts = accounts,
+                        snackbarMessage = "Removed @$login · active: @$nextActive",
+                    )
+                }
+                refreshAccountAndRepos()
+            }
+        }
+    }
+
+    fun setActiveHost(rawHost: String) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { tokenStore.setActiveHost(rawHost) }
+            }.onSuccess { displayHost ->
+                val hosts = withContext(Dispatchers.IO) { tokenStore.listAccountHosts() }
+                _uiState.update {
+                    it.copy(
+                        activeHost = displayHost,
+                        savedAccountHosts = hosts,
+                        statusBanner = "Active host set to $displayHost (HTTPS only)",
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(errorBanner = err.message ?: "Invalid HTTPS GHES host")
                 }
             }
         }

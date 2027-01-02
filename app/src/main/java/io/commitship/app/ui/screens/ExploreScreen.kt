@@ -30,7 +30,7 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Hub
-import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
@@ -465,7 +465,7 @@ fun ExploreScreen(
                                         if (user.htmlUrl.isNotBlank()) {
                                             IconButton(onClick = { onOpenUrl(user.htmlUrl) }) {
                                                 Icon(
-                                                    Icons.Default.OpenInNew,
+                                                    Icons.AutoMirrored.Filled.OpenInNew,
                                                     contentDescription = "Open @${user.login} on GitHub",
                                                     modifier = Modifier.size(18.dp),
                                                 )

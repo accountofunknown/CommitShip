@@ -1,5 +1,7 @@
 package io.commitship.core.git
 
+import kotlinx.coroutines.CancellationException
+
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 
@@ -137,6 +139,7 @@ object EditorTextActions {
             Regex(pattern)
             true
         } catch (_: Exception) {
+            if (_ is CancellationException) throw _
             false
         }
     }
@@ -153,6 +156,7 @@ object EditorTextActions {
                 if (ignoreCase) Regex(query, setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
                 else Regex(query, setOf(RegexOption.MULTILINE))
             } catch (_: Exception) {
+            if (_ is CancellationException) throw _
                 return emptyList()
             }
             return regex.findAll(text)
@@ -183,11 +187,13 @@ object EditorTextActions {
                 if (ignoreCase) Regex(query, setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
                 else Regex(query, setOf(RegexOption.MULTILINE))
             } catch (_: Exception) {
+            if (_ is CancellationException) throw _
                 return text
             }
             return try {
                 regex.replace(text, replacement)
             } catch (_: Exception) {
+            if (_ is CancellationException) throw _
                 regex.replace(text) { replacement }
             }
         }

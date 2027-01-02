@@ -7,6 +7,8 @@ import io.commitship.core.github.GitHubIssueItem
 import io.commitship.core.github.GitHubPullRequestItem
 import io.commitship.core.github.GitHubRepo
 import io.commitship.core.github.WorkflowRun
+import io.commitship.core.github.listCommitCheckRuns
+import io.commitship.core.github.listPullRequestReviewComments
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -307,6 +309,20 @@ class GitHubHubController(
             try {
                 val files = extApi.getPullRequestFiles(repo.owner.login, repo.name, pr.number)
                 val comments = extApi.listIssueComments(repo.owner.login, repo.name, pr.number)
+                val checkRuns = if (pr.head.sha.isNotBlank()) {
+                    try {
+                        extApi.listCommitCheckRuns(repo.owner.login, repo.name, pr.head.sha)
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        emptyList()
+                    }
+                } else emptyList()
+                val reviewComments = try {
+                    extApi.listPullRequestReviewComments(repo.owner.login, repo.name, pr.number)
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    emptyList()
+                }
                 if (!isStillCurrentRepo(repo) || _state.value.selectedPrDetail?.pr?.number != pr.number) return@launch
                 _state.update {
                     it.copy(
@@ -315,6 +331,8 @@ class GitHubHubController(
                             loading = false,
                             files = files,
                             comments = comments,
+                            checkRuns = checkRuns,
+                            reviewComments = reviewComments,
                         )
                     )
                 }

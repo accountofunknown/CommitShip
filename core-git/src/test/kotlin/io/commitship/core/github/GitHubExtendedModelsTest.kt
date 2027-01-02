@@ -274,4 +274,61 @@ class GitHubExtendedModelsTest {
             GitHubExtendedApi.parseOwnerRepoQuery("https://github.com/square/okhttp#readme"),
         )
     }
+
+    @Test
+    fun `GitHubReactionsSummary deserializes and increments reaction counts`() {
+        val payload = """
+            {"total_count":4,"+1":2,"-1":0,"laugh":1,"hooray":0,"confused":0,"heart":1,"rocket":0,"eyes":0}
+        """.trimIndent()
+        val summary = json.decodeFromString(GitHubReactionsSummary.serializer(), payload)
+        assertEquals(4, summary.totalCount)
+        assertEquals(2, summary.countFor("+1"))
+        assertEquals(1, summary.countFor("heart"))
+        val updated = summary.incrementing("rocket")
+        assertEquals(5, updated.totalCount)
+        assertEquals(1, updated.countFor("rocket"))
+    }
+
+    @Test
+    fun `GitHubMilestone computes progress and normalizes due dates`() {
+        val payload = """
+            {"id":7,"number":3,"title":"v2.8.0","description":"","state":"open","open_issues":2,"closed_issues":6,"due_on":"2027-02-01T23:59:59Z"}
+        """.trimIndent()
+        val ms = json.decodeFromString(GitHubMilestone.serializer(), payload)
+        assertEquals(8, ms.totalIssues)
+        assertEquals(0.75f, ms.completionProgress, 0.001f)
+        assertEquals("2027-02-01T23:59:59Z", GitHubExtendedApi.normalizeMilestoneDueOn("2027-02-01"))
+        assertEquals(null, GitHubExtendedApi.normalizeMilestoneDueOn("   "))
+    }
+
+    @Test
+    fun `normalizeLabelColorHex strips hash lowercases and falls back safely`() {
+        assertEquals("b2c5ff", GitHubExtendedApi.normalizeLabelColorHex("#B2C5FF"))
+        assertEquals("0e8a16", GitHubExtendedApi.normalizeLabelColorHex(" 0e8a16 "))
+        assertEquals("6e7781", GitHubExtendedApi.normalizeLabelColorHex("not-hex"))
+    }
+
+    @Test
+    fun `SyncForkResponse GeneratedReleaseNotes and parent repo deserialize cleanly`() {
+        val sync = json.decodeFromString(
+            SyncForkResponse.serializer(),
+            """{"message":"Successfully fetched and fast-forwarded from upstream.","merge_type":"fast-forward","base_branch":"upstream:main"}""",
+        )
+        assertEquals("fast-forward", sync.mergeType)
+        assertEquals("upstream:main", sync.baseBranch)
+
+        val notes = json.decodeFromString(
+            GeneratedReleaseNotes.serializer(),
+            """{"name":"v2.8.0","body":"## What's Changed\n* Added reactions"}""",
+        )
+        assertEquals("v2.8.0", notes.name)
+        assertTrue(notes.body.contains("What's Changed"))
+
+        val detail = json.decodeFromString(
+            GitHubRepoDetail.serializer(),
+            """{"id":1,"name":"CommitShip","full_name":"user/CommitShip","owner":{"login":"user"},"fork":true,"parent":{"full_name":"accountofunknown/CommitShip","default_branch":"main"}}""",
+        )
+        assertTrue(detail.fork)
+        assertEquals("accountofunknown/CommitShip", detail.parent?.fullName)
+    }
 }

@@ -35,7 +35,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tune
@@ -53,7 +52,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -444,7 +442,7 @@ fun StageDiffScreen(
                             ) {
                                 Icon(Icons.Default.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Select ZIP")
+                                Text("Import ZIP")
                             }
                             OutlinedButton(
                                 onClick = { singleFilesLauncher.launch(arrayOf("*/*")) },
@@ -452,7 +450,7 @@ fun StageDiffScreen(
                             ) {
                                 Icon(Icons.Default.InsertDriveFile, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Single Files")
+                                Text("Pick Files")
                             }
                         }
                     }
@@ -482,7 +480,7 @@ fun StageDiffScreen(
                             onClick = { onSyncModeChange(SyncMode.UPDATE_ONLY) },
                             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                         ) {
-                            Text("Update Only")
+                            Text("Safe Sync")
                         }
                         SegmentedButton(
                             selected = effectiveSyncMode == SyncMode.SYNC_AND_PRUNE,

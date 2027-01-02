@@ -20,6 +20,7 @@ data class SafetyGuardPreferences(
     val secretBlocklistEnabled: Boolean = true,
     val staleEditGuardEnabled: Boolean = true,
     val preserveExecutableMode: Boolean = true,
+    val biometricLockEnabled: Boolean = false,
 )
 
 @Serializable

@@ -47,6 +47,13 @@ data class PendingZipUnwrap(
     val samplePaths: List<String>,
 )
 
+data class PendingSharedPayload(
+    val uris: List<Uri> = emptyList(),
+    val displayNames: List<String> = emptyList(),
+    val sharedText: String? = null,
+    val subject: String? = null,
+)
+
 data class EditorSessionState(
     val path: String,
     val originalContent: String = "",
@@ -113,6 +120,9 @@ data class CommitShipUiState(
     val showSettingsAuth: Boolean = false,
     val hasToken: Boolean = false,
     val currentUser: GitHubUser? = null,
+    val savedAccounts: List<String> = emptyList(),
+    val activeHost: String = "github.com",
+    val savedAccountHosts: Map<String, String> = emptyMap(),
     val authLoading: Boolean = false,
     val authError: String? = null,
     // Repos tab
@@ -158,6 +168,8 @@ data class CommitShipUiState(
     val releases: List<GitHubRelease> = emptyList(),
     val workflowRuns: List<WorkflowRun> = emptyList(),
     val releasesLoading: Boolean = false,
+    // Incoming Android Share Target payload
+    val pendingSharedPayload: PendingSharedPayload? = null,
     // Global banner
     val snackbarMessage: String? = null,
 )

@@ -20,3 +20,9 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.conscrypt.**
 -dontwarn org.openjsse.**
+
+# Keep WorkManager CoroutineWorker reflection constructor & AppWidgetProviders
+-keep class io.commitship.app.os.CommitShipPollWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class io.commitship.app.widget.** { *; }

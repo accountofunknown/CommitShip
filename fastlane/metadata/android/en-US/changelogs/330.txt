@@ -1,0 +1,6 @@
+v3.3.0 (Android OS & Adaptive UI):
+- Adaptive Two-Pane: NavigationRail and Split/Focus Workspace+Stage layout on tablets & foldables (>=600dp)
+- BiometricPrompt Lock: Optional fingerprint/face/PIN vault lock on launch
+- Multi-Account PAT Switcher: Store and switch between multiple encrypted GitHub accounts
+- Android App Links: Open github.com/* repo, PR, issue, Actions, file, and user links in-app
+- Share Target: Share files, ZIPs, or text directly to Stage or a Secret Gist

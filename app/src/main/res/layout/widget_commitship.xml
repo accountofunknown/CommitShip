@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="12dp"
+    android:background="#F8F9FB">
+
+    <TextView
+        android:id="@+id/widget_repo_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="CommitShip"
+        android:textColor="#0041A2"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:maxLines="1"
+        android:ellipsize="end" />
+
+    <TextView
+        android:id="@+id/widget_ci_status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="CI: Ready"
+        android:textColor="#1A7F37"
+        android:textSize="12sp"
+        android:maxLines="1" />
+
+    <TextView
+        android:id="@+id/widget_metrics"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:text="Unread: 0 • Contributions: 0"
+        android:textColor="#565F69"
+        android:textSize="11sp"
+        android:maxLines="1" />
+</LinearLayout>

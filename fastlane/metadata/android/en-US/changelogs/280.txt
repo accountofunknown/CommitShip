@@ -1,0 +1,7 @@
+v2.8.0 (GitHub Hub Expansion):
+- PR, Issue & comment emoji reactions
+- Edit and delete your own PR/Issue comments
+- Milestones manager with progress bars, due dates & issue/PR assignment
+- Full repository Label CRUD with color swatches
+- One-tap Sync Fork with upstream on forked repositories
+- Auto-Generate Release Notes when creating a GitHub Release

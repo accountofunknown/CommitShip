@@ -1,0 +1,6 @@
+v3.5.0 — Full Stitch 15-Screen Completion:
+- PR Side-by-Side diff, CODEOWNERS, timeline, batched reviews & Revert PR
+- Issue tasklist checkboxes, sub-issues, templates, transfer & Projects v2 drafts
+- Security advisories, autolinks, webhooks redeliver, deploy keys, top traffic & LFS
+- Discussion pin/delete, commit comments/tags, contribution graph, orgs & activity
+- Home Screen Widget, notification channels, offline drafts & Stitch tnum/#0B57D0 polish

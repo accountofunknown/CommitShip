@@ -19,7 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pending
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Stop
@@ -54,6 +54,12 @@ fun WorkflowRunDetailSheet(
     onRerunFailed: (Long) -> Unit = {},
     onCancel: (Long) -> Unit,
     onOpenUrl: (String) -> Unit,
+    rawJobLogLoading: Boolean = false,
+    rawJobLogText: String? = null,
+    jobStepSummary: String? = null,
+    lastArtifactSummary: String? = null,
+    onDownloadRawJobLog: (jobId: Long) -> Unit = {},
+    onInspectArtifactZip: (artifactId: Long, name: String) -> Unit = { _, _ -> },
 ) {
     val diffColors = LocalDiffColors.current
     val run = inspector.run
@@ -115,7 +121,7 @@ fun WorkflowRunDetailSheet(
                 }
                 if (run.htmlUrl.isNotBlank()) {
                     OutlinedButton(onClick = { onOpenUrl(run.htmlUrl) }) {
-                        Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Open on GitHub")
                     }
@@ -164,6 +170,9 @@ fun WorkflowRunDetailSheet(
                                 ) {
                                     Text(
                                         text = art.name,
+                                TextButton(onClick = { onInspectArtifactZip(art.id, art.name) }) {
+                                    Text("Inspect ZIP")
+                                }
                                         style = MonoCodeStyle,
                                         modifier = Modifier.weight(1f),
                                         maxLines = 1,
@@ -178,7 +187,7 @@ fun WorkflowRunDetailSheet(
                                     if (canOpenArtifact) {
                                         Spacer(Modifier.width(6.dp))
                                         Icon(
-                                            Icons.Default.OpenInNew,
+                                            Icons.AutoMirrored.Filled.OpenInNew,
                                             contentDescription = "Open artifacts on GitHub",
                                             modifier = Modifier.size(15.dp),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -192,7 +201,43 @@ fun WorkflowRunDetailSheet(
                     item {
                         Text("Jobs (${inspector.jobs.size})", style = MaterialTheme.typography.titleSmall)
                     }
-                    items(inspector.jobs, key = { it.id }) { job ->
+                    if (!lastArtifactSummary.isNullOrBlank()) {
+                    item(key = "artifact_zip_summary") {
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                            Text(lastArtifactSummary, style = MonoCodeStyle, modifier = Modifier.padding(10.dp))
+                        }
+                    }
+                }
+                if (!jobStepSummary.isNullOrBlank()) {
+                item(key = "job_step_summary") {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Step Summary", style = MaterialTheme.typography.titleSmall)
+                            Text(jobStepSummary, style = MonoCodeStyle)
+                        }
+                    }
+                }
+            }
+            if (rawJobLogLoading || !rawJobLogText.isNullOrBlank()) {
+                    item(key = "raw_job_log_panel") {
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                            Column(Modifier.padding(10.dp)) {
+                                Text("Raw Job Log", style = MaterialTheme.typography.labelMedium)
+                                if (rawJobLogLoading) {
+                                    Text("Downloading raw log...", style = MaterialTheme.typography.bodySmall)
+                                } else {
+                                    Text(rawJobLogText.orEmpty().takeLast(3000), style = MonoCodeStyle)
+                                }
+                            }
+                        }
+                    }
+                }
+                items(inspector.jobs, key = { it.id }) { job ->
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                             modifier = Modifier.fillMaxWidth(),
@@ -208,6 +253,9 @@ fun WorkflowRunDetailSheet(
                                 ) {
                                     Text(
                                         text = "${job.name} (${job.conclusion ?: job.status})",
+                                TextButton(onClick = { onDownloadRawJobLog(job.id) }) {
+                                    Text("Raw Log")
+                                }
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.weight(1f),
@@ -220,7 +268,7 @@ fun WorkflowRunDetailSheet(
                                             modifier = Modifier.size(32.dp),
                                         ) {
                                             Icon(
-                                                Icons.Default.OpenInNew,
+                                                Icons.AutoMirrored.Filled.OpenInNew,
                                                 contentDescription = "Open job logs on GitHub",
                                                 modifier = Modifier.size(16.dp),
                                             )

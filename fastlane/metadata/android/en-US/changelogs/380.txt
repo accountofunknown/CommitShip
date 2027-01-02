@@ -1,0 +1,6 @@
+v3.8.0:
+- GHES custom HTTPS host support per account in Settings.
+- GitHub Star Lists (GraphQL) and Contribution Graph Home Screen Widget with one-tap Pin.
+- PR Merge Queue status/enqueue and one-tap Quote replies on review comments.
+- Environment & Org Actions Secrets (SealedBoxCrypto), Release Attestations, and Job Step Summary.
+- Biometric-gated Delete Repo, Dependabot Create Bump PR, and Commit/PR .patch/.diff + Branch .zip/.tar.gz archives.

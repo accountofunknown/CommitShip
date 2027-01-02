@@ -77,8 +77,8 @@ val LocalDiffColors = staticCompositionLocalOf { LightDiffColors }
 private val LightColors = lightColorScheme(
     primary = Color(0xFF0041A2),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFDAE3EF),
-    onPrimaryContainer = Color(0xFF0041A2),
+    primaryContainer = Color(0xFF0B57D0),
+    onPrimaryContainer = Color(0xFFCED9FF),
     secondary = Color(0xFF565F69),
     onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = Color(0xFFDAE3EF),
@@ -107,7 +107,7 @@ private val LightColors = lightColorScheme(
 private val DarkColors = darkColorScheme(
     primary = Color(0xFFB2C5FF),
     onPrimary = Color(0xFF002B72),
-    primaryContainer = Color(0xFF27364F),
+    primaryContainer = Color(0xFF0B57D0),
     onPrimaryContainer = Color(0xFFCED9FF),
     secondary = Color(0xFFBEC7D3),
     onSecondary = Color(0xFF28313A),
@@ -139,6 +139,7 @@ val MonoCodeStyle = TextStyle(
     fontWeight = FontWeight.Medium,
     fontSize = 12.sp,
     lineHeight = 16.sp,
+    fontFeatureSettings = "tnum",
 )
 
 val MonoPathStyle = TextStyle(
@@ -146,6 +147,7 @@ val MonoPathStyle = TextStyle(
     fontWeight = FontWeight.Medium,
     fontSize = 13.sp,
     lineHeight = 18.sp,
+    fontFeatureSettings = "tnum",
 )
 
 private val AppShapes = Shapes(
@@ -203,6 +205,7 @@ private val AppTypography = Typography(
         fontWeight = FontWeight.SemiBold,
         fontSize = 11.sp,
         lineHeight = 14.sp,
+        fontFeatureSettings = "tnum",
     ),
 )
 

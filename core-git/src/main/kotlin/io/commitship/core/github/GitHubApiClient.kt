@@ -82,17 +82,27 @@ interface GitHubDataGateway {
 class GitHubApiClient(
     private val tokenProvider: () -> String?,
     httpClient: OkHttpClient = defaultClient(),
+    private val apiBaseUrlProvider: () -> String = { BASE_URL },
 ) : GitHubDataGateway {
+
+    internal val apiBaseUrl: String
+        get() = normalizeApiBaseUrl(apiBaseUrlProvider())
+
+    internal val graphqlUrl: String
+        get() = toGraphqlUrl(apiBaseUrl)
 
     private val client: OkHttpClient = httpClient.newBuilder()
         .addInterceptor { chain ->
             val req = chain.request()
-            validateAllowedEndpoint(req.url.scheme, req.url.host)
+            val expectedHost = extractHost(apiBaseUrl)
+            validateAllowedEndpoint(req.url.scheme, req.url.host, expectedHost)
             val token = tokenProvider()?.trim().orEmpty()
             val builder = req.newBuilder()
-                .header("Accept", "application/vnd.github+json")
                 .header("X-GitHub-Api-Version", API_VERSION)
                 .header("User-Agent", USER_AGENT)
+            if (req.header("Accept").isNullOrBlank()) {
+                builder.header("Accept", "application/vnd.github+json")
+            }
             if (token.isNotEmpty()) {
                 builder.header("Authorization", "Bearer $token")
             }
@@ -100,7 +110,8 @@ class GitHubApiClient(
         }
         .addNetworkInterceptor { chain ->
             val netReq = chain.request()
-            validateAllowedEndpoint(netReq.url.scheme, netReq.url.host)
+            val expectedHost = extractHost(apiBaseUrl)
+            validateAllowedEndpoint(netReq.url.scheme, netReq.url.host, expectedHost)
             chain.proceed(netReq)
         }
         .build()
@@ -113,10 +124,10 @@ class GitHubApiClient(
     }
 
     suspend fun getAuthenticatedUser(): GitHubUser =
-        getJson("$BASE_URL/user")
+        getJson("$apiBaseUrl/user")
 
     suspend fun listRepos(page: Int = 1, perPage: Int = 100): List<GitHubRepo> =
-        getJson("$BASE_URL/user/repos?sort=updated&direction=desc&affiliation=owner,collaborator,organization_member&per_page=$perPage&page=$page")
+        getJson("$apiBaseUrl/user/repos?sort=updated&direction=desc&affiliation=owner,collaborator,organization_member&per_page=$perPage&page=$page")
 
     suspend fun listAllRepos(maxPages: Int = 5, perPage: Int = 100): List<GitHubRepo> {
         val all = mutableListOf<GitHubRepo>()
@@ -129,7 +140,7 @@ class GitHubApiClient(
     }
 
     suspend fun listBranches(owner: String, repo: String, page: Int = 1, perPage: Int = 100): List<GitHubBranch> =
-        getJson("$BASE_URL/repos/${enc(owner)}/${enc(repo)}/branches?per_page=$perPage&page=$page")
+        getJson("$apiBaseUrl/repos/${enc(owner)}/${enc(repo)}/branches?per_page=$perPage&page=$page")
 
     suspend fun listAllBranches(owner: String, repo: String, maxPages: Int = 5, perPage: Int = 100): List<GitHubBranch> {
         val all = mutableListOf<GitHubBranch>()
@@ -143,14 +154,14 @@ class GitHubApiClient(
 
     override suspend fun getBranchHeadSha(owner: String, repo: String, branch: String): String {
         val ref = getJson<GitRefResponse>(
-            "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/ref/heads/${encPath(branch)}"
+            "$apiBaseUrl/repos/${enc(owner)}/${enc(repo)}/git/ref/heads/${encPath(branch)}"
         )
         return ref.gitObject.sha
     }
 
     override suspend fun getCommitTreeSha(owner: String, repo: String, commitSha: String): String {
         val commit = getJson<GitCommitDetailResponse>(
-            "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/commits/${enc(commitSha)}"
+            "$apiBaseUrl/repos/${enc(owner)}/${enc(repo)}/git/commits/${enc(commitSha)}"
         )
         return commit.tree.sha
     }
@@ -161,7 +172,7 @@ class GitHubApiClient(
         treeSha: String,
     ): RemoteTreeSnapshot {
         val response = getJson<GitTreeResponse>(
-            "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/trees/${enc(treeSha)}?recursive=1"
+            "$apiBaseUrl/repos/${enc(owner)}/${enc(repo)}/git/trees/${enc(treeSha)}?recursive=1"
         )
         return RemoteTreeSnapshot(
             entries = response.tree.map {
@@ -179,7 +190,7 @@ class GitHubApiClient(
 
     override suspend fun getBlobContent(owner: String, repo: String, blobSha: String): ByteArray {
         val blob = getJson<GitBlobResponse>(
-            "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/blobs/${enc(blobSha)}"
+            "$apiBaseUrl/repos/${enc(owner)}/${enc(repo)}/git/blobs/${enc(blobSha)}"
         )
         return decodeGitBlobContent(blob)
     }
@@ -187,7 +198,7 @@ class GitHubApiClient(
     override suspend fun createBlob(owner: String, repo: String, content: ByteArray): String {
         val encoded = content.toByteString().base64()
         val res = postJson<CreateBlobRequest, CreateBlobResponse>(
-            url = "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/blobs",
+            url = "$apiBaseUrl/repos/${enc(owner)}/${enc(repo)}/git/blobs",
             payload = CreateBlobRequest(content = encoded, encoding = "base64"),
         )
         return res.sha
@@ -200,7 +211,7 @@ class GitHubApiClient(
         entries: List<CreateTreeEntryDto>,
     ): String {
         val res = postJson<CreateTreeRequest, CreateTreeResponse>(
-            url = "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/trees",
+            url = "$apiBaseUrl/repos/${enc(owner)}/${enc(repo)}/git/trees",
             payload = CreateTreeRequest(baseTree = baseTreeSha, tree = entries),
         )
         return res.sha
@@ -213,7 +224,7 @@ class GitHubApiClient(
         treeSha: String,
         parentSha: String,
     ): CreateCommitResponse = postJson(
-        url = "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/commits",
+        url = "$apiBaseUrl/repos/${enc(owner)}/${enc(repo)}/git/commits",
         payload = CreateCommitRequest(
             message = message,
             tree = treeSha,
@@ -229,7 +240,7 @@ class GitHubApiClient(
         force: Boolean,
     ) {
         patchJson<UpdateRefRequest, GitRefResponse>(
-            url = "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/refs/heads/${encPath(branch)}",
+            url = "$apiBaseUrl/repos/${enc(owner)}/${enc(repo)}/git/refs/heads/${encPath(branch)}",
             payload = UpdateRefRequest(sha = commitSha, force = force),
         )
     }
@@ -241,7 +252,7 @@ class GitHubApiClient(
         commitSha: String,
     ) {
         postJson<CreateRefRequest, GitRefResponse>(
-            url = "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/refs",
+            url = "$apiBaseUrl/repos/${enc(owner)}/${enc(repo)}/git/refs",
             payload = CreateRefRequest(ref = "refs/heads/$newBranch", sha = commitSha),
         )
     }
@@ -254,7 +265,7 @@ class GitHubApiClient(
         head: String,
         base: String,
     ): PullRequestResponse = postJson(
-        url = "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/pulls",
+        url = "$apiBaseUrl/repos/${enc(owner)}/${enc(repo)}/pulls",
         payload = CreatePullRequestRequest(title = title, body = body, head = head, base = base),
     )
 
@@ -264,11 +275,11 @@ class GitHubApiClient(
         branch: String,
         perPage: Int = 20,
     ): List<CommitListItem> = getJson(
-        "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/commits?sha=${enc(branch)}&per_page=$perPage"
+        "$apiBaseUrl/repos/${enc(owner)}/${enc(repo)}/commits?sha=${enc(branch)}&per_page=$perPage"
     )
 
     suspend fun listTags(owner: String, repo: String, perPage: Int = 30): List<RepoTagItem> =
-        getJson("$BASE_URL/repos/${enc(owner)}/${enc(repo)}/tags?per_page=$perPage")
+        getJson("$apiBaseUrl/repos/${enc(owner)}/${enc(repo)}/tags?per_page=$perPage")
 
     /**
      * Creates an annotated Git tag object and refs/tags/<tagName>. If GitHub rejects annotated
@@ -284,7 +295,7 @@ class GitHubApiClient(
     ): String {
         val tagTargetSha = try {
             postJson<CreateTagObjectRequest, CreateTagObjectResponse>(
-                url = "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/tags",
+                url = "$apiBaseUrl/repos/${enc(owner)}/${enc(repo)}/git/tags",
                 payload = CreateTagObjectRequest(
                     tag = tagName,
                     message = message.ifBlank { tagName },
@@ -296,21 +307,21 @@ class GitHubApiClient(
         }
 
         postJson<CreateRefRequest, GitRefResponse>(
-            url = "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/git/refs",
+            url = "$apiBaseUrl/repos/${enc(owner)}/${enc(repo)}/git/refs",
             payload = CreateRefRequest(ref = "refs/tags/$tagName", sha = tagTargetSha),
         )
         return tagTargetSha
     }
 
     suspend fun listReleases(owner: String, repo: String, perPage: Int = 20): List<GitHubRelease> =
-        getJson("$BASE_URL/repos/${enc(owner)}/${enc(repo)}/releases?per_page=$perPage")
+        getJson("$apiBaseUrl/repos/${enc(owner)}/${enc(repo)}/releases?per_page=$perPage")
 
     suspend fun createRelease(
         owner: String,
         repo: String,
         request: CreateReleaseRequest,
     ): GitHubRelease = postJson(
-        url = "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/releases",
+        url = "$apiBaseUrl/repos/${enc(owner)}/${enc(repo)}/releases",
         payload = request,
     )
 
@@ -319,7 +330,7 @@ class GitHubApiClient(
         repo: String,
         perPage: Int = 15,
     ): List<WorkflowRun> = getJson<WorkflowRunsResponse>(
-        "$BASE_URL/repos/${enc(owner)}/${enc(repo)}/actions/runs?per_page=$perPage"
+        "$apiBaseUrl/repos/${enc(owner)}/${enc(repo)}/actions/runs?per_page=$perPage"
     ).workflowRuns
 
     internal suspend inline fun <reified T> getJson(url: String): T = withContext(Dispatchers.IO) {
@@ -436,6 +447,24 @@ class GitHubApiClient(
         }
     }
 
+    internal suspend fun getRawTextWithAccept(url: String, acceptHeader: String): String =
+        withContext(Dispatchers.IO) {
+            val req = Request.Builder()
+                .url(url)
+                .header("Accept", acceptHeader)
+                .get()
+                .build()
+            executeCancellable(req).use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw GitHubApiException(response.code, formatApiError(response, raw))
+                }
+                raw
+            }
+        }
+
+    internal fun currentTokenForTransfer(): String? = tokenProvider()?.trim()?.takeIf { it.isNotEmpty() }
+
     internal fun enc(segment: String): String =
         URLEncoder.encode(segment, "UTF-8").replace("+", "%20")
 
@@ -446,15 +475,60 @@ class GitHubApiClient(
         const val ALLOWED_HOST = "api.github.com"
         const val BASE_URL = "https://$ALLOWED_HOST"
         private const val API_VERSION = "2022-11-28"
-        private const val USER_AGENT = "CommitShip/2.7.4 (Android; FOSS)"
+        private const val USER_AGENT = "CommitShip/3.8.0 (Android; FOSS)"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
-        fun validateAllowedEndpoint(scheme: String, host: String) {
-            if (!scheme.equals("https", ignoreCase = true) || !host.equals(ALLOWED_HOST, ignoreCase = true)) {
+        fun validateAllowedEndpoint(scheme: String, host: String, expectedHost: String = ALLOWED_HOST) {
+            if (!scheme.equals("https", ignoreCase = true) || !host.equals(expectedHost, ignoreCase = true)) {
                 throw SecurityException(
-                    "Blocked network request outside $ALLOWED_HOST over HTTPS: $scheme://$host"
+                    "Blocked network request outside $expectedHost over HTTPS: $scheme://$host"
                 )
             }
+        }
+
+        fun normalizeApiBaseUrl(rawHostOrUrl: String): String {
+            val trimmed = rawHostOrUrl.trim().trimEnd('/')
+            if (trimmed.isEmpty() ||
+                trimmed.equals("github.com", ignoreCase = true) ||
+                trimmed.equals("https://github.com", ignoreCase = true) ||
+                trimmed.equals("api.github.com", ignoreCase = true) ||
+                trimmed.equals(BASE_URL, ignoreCase = true)
+            ) {
+                return BASE_URL
+            }
+            if (trimmed.startsWith("http://", ignoreCase = true)) {
+                throw SecurityException("Cleartext HTTP GHES hosts are blocked; use HTTPS only.")
+            }
+            val withScheme = if (trimmed.startsWith("https://", ignoreCase = true)) trimmed else "https://$trimmed"
+            val afterScheme = withScheme.removePrefix("https://").removePrefix("HTTPS://")
+            if (afterScheme.contains('@') || afterScheme.contains('?') || afterScheme.contains('#') || afterScheme.contains(' ')) {
+                throw SecurityException("Invalid GHES host: $rawHostOrUrl")
+            }
+            val hostPart = afterScheme.substringBefore('/').substringBefore(':').lowercase()
+            if (hostPart.isEmpty() || hostPart == "localhost" || hostPart == "127.0.0.1" || hostPart == "::1" || !hostPart.contains('.')) {
+                throw SecurityException("Unsupported GHES host: $rawHostOrUrl")
+            }
+            if (hostPart == "github.com" || hostPart == ALLOWED_HOST) return BASE_URL
+            val pathPart = afterScheme.substringAfter('/', missingDelimiterValue = "").trim('/')
+            return when {
+                pathPart.isEmpty() -> "https://$hostPart/api/v3"
+                pathPart.equals("api/v3", ignoreCase = true) -> "https://$hostPart/api/v3"
+                else -> "https://$hostPart/$pathPart"
+            }
+        }
+
+        fun toGraphqlUrl(apiBase: String): String {
+            val norm = normalizeApiBaseUrl(apiBase)
+            return if (norm == BASE_URL) {
+                "$BASE_URL/graphql"
+            } else {
+                norm.removeSuffix("/api/v3") + "/api/graphql"
+            }
+        }
+
+        internal fun extractHost(apiBase: String): String {
+            val after = apiBase.removePrefix("https://").removePrefix("HTTPS://")
+            return after.substringBefore('/').substringBefore(':').lowercase()
         }
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()

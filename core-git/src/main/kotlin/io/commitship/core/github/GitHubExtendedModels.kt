@@ -50,8 +50,16 @@ data class GitHubRepoDetail(
     val permissions: RepoPermissionsInfo? = null,
     val archived: Boolean = false,
     val fork: Boolean = false,
+    val parent: GitHubRepoParent? = null,
     @SerialName("has_issues") val hasIssues: Boolean = true,
     @SerialName("has_discussions") val hasDiscussions: Boolean = false,
+)
+
+@Serializable
+data class GitHubRepoParent(
+    @SerialName("full_name") val fullName: String = "",
+    @SerialName("default_branch") val defaultBranch: String = "main",
+    @SerialName("html_url") val htmlUrl: String = "",
 )
 
 @Serializable
@@ -120,18 +128,23 @@ data class MergeBranchResponse(
 data class GitHubLabel(
     val name: String,
     val color: String = "6e7781",
+    val description: String? = null,
 )
 
 @Serializable
 data class GitHubIssueItem(
     val id: Long = 0L,
+    @SerialName("node_id") val nodeId: String = "",
     val number: Int,
     val title: String,
     val state: String = "open",
+    val locked: Boolean = false,
     val body: String? = null,
     val user: GitHubOwner? = null,
     val assignees: List<GitHubOwner> = emptyList(),
     val labels: List<GitHubLabel> = emptyList(),
+    val milestone: GitHubMilestone? = null,
+    val reactions: GitHubReactionsSummary? = null,
     val comments: Int = 0,
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("updated_at") val updatedAt: String? = null,
@@ -160,6 +173,7 @@ data class IssueCommentItem(
     val user: GitHubOwner? = null,
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("html_url") val htmlUrl: String = "",
+    val reactions: GitHubReactionsSummary? = null,
 )
 
 @Serializable
@@ -179,6 +193,7 @@ data class PullRequestBranchRef(
 @Serializable
 data class GitHubPullRequestItem(
     val id: Long = 0L,
+    @SerialName("node_id") val nodeId: String = "",
     val number: Int,
     val title: String,
     val state: String = "open",
@@ -190,6 +205,7 @@ data class GitHubPullRequestItem(
     val head: PullRequestBranchRef = PullRequestBranchRef(),
     val base: PullRequestBranchRef = PullRequestBranchRef(),
     val labels: List<GitHubLabel> = emptyList(),
+    val milestone: GitHubMilestone? = null,
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("updated_at") val updatedAt: String? = null,
     @SerialName("html_url") val htmlUrl: String = "",
@@ -277,6 +293,7 @@ data class WorkflowArtifactsResponse(
 
 @Serializable
 data class DiscussionItem(
+    val id: String = "",
     val number: Int,
     val title: String,
     val bodyText: String = "",
@@ -482,4 +499,108 @@ data class RepoReadmeResponse(
     val content: String = "",
     val encoding: String = "base64",
     @SerialName("html_url") val htmlUrl: String = "",
+)
+
+// --- Reactions, Milestones, Label CRUD, Sync Fork, Release Auto-Notes ---
+
+@Serializable
+data class GitHubReactionsSummary(
+    @SerialName("total_count") val totalCount: Int = 0,
+    @SerialName("+1") val plusOne: Int = 0,
+    @SerialName("-1") val minusOne: Int = 0,
+    val laugh: Int = 0,
+    val hooray: Int = 0,
+    val confused: Int = 0,
+    val heart: Int = 0,
+    val rocket: Int = 0,
+    val eyes: Int = 0,
+) {
+    fun countFor(content: String): Int = when (content) {
+        "+1" -> plusOne
+        "-1" -> minusOne
+        "laugh" -> laugh
+        "hooray" -> hooray
+        "confused" -> confused
+        "heart" -> heart
+        "rocket" -> rocket
+        "eyes" -> eyes
+        else -> 0
+    }
+
+    fun incrementing(content: String): GitHubReactionsSummary = when (content) {
+        "+1" -> copy(totalCount = totalCount + 1, plusOne = plusOne + 1)
+        "-1" -> copy(totalCount = totalCount + 1, minusOne = minusOne + 1)
+        "laugh" -> copy(totalCount = totalCount + 1, laugh = laugh + 1)
+        "hooray" -> copy(totalCount = totalCount + 1, hooray = hooray + 1)
+        "confused" -> copy(totalCount = totalCount + 1, confused = confused + 1)
+        "heart" -> copy(totalCount = totalCount + 1, heart = heart + 1)
+        "rocket" -> copy(totalCount = totalCount + 1, rocket = rocket + 1)
+        "eyes" -> copy(totalCount = totalCount + 1, eyes = eyes + 1)
+        else -> this
+    }
+}
+
+@Serializable
+data class GitHubReactionItem(
+    val id: Long = 0L,
+    val content: String = "",
+    val user: GitHubOwner? = null,
+)
+
+@Serializable
+data class CreateReactionRequest(
+    val content: String,
+)
+
+@Serializable
+data class GitHubMilestone(
+    val id: Long = 0L,
+    val number: Int,
+    val title: String,
+    val description: String? = null,
+    val state: String = "open",
+    @SerialName("open_issues") val openIssues: Int = 0,
+    @SerialName("closed_issues") val closedIssues: Int = 0,
+    @SerialName("due_on") val dueOn: String? = null,
+    @SerialName("html_url") val htmlUrl: String = "",
+) {
+    val totalIssues: Int get() = openIssues + closedIssues
+    val completionProgress: Float get() = if (totalIssues <= 0) 0f else closedIssues.toFloat() / totalIssues.toFloat()
+}
+
+@Serializable
+data class UpdateIssueMilestoneRequest(
+    val milestone: Int?,
+)
+
+@Serializable
+data class CreateLabelRequest(
+    val name: String,
+    val color: String,
+    val description: String = "",
+)
+
+@Serializable
+data class UpdateLabelRequest(
+    @SerialName("new_name") val newName: String,
+    val color: String,
+    val description: String = "",
+)
+
+@Serializable
+data class SyncForkRequest(
+    val branch: String,
+)
+
+@Serializable
+data class SyncForkResponse(
+    val message: String = "",
+    @SerialName("merge_type") val mergeType: String = "",
+    @SerialName("base_branch") val baseBranch: String = "",
+)
+
+@Serializable
+data class GeneratedReleaseNotes(
+    val name: String = "",
+    val body: String = "",
 )

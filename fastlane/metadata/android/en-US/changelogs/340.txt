@@ -1,0 +1,6 @@
+v3.4.0 (Deep GitHub API Controls):
+- Actions: Approve/Reject pending deployments, delete Actions Caches, inspect Self-Hosted Runners
+- Pull Requests: Resolve/Unresolve review threads and track Viewed files with collapsible diffs
+- Security & Admin: Inspect Secret Scanning alerts and Repository Rulesets
+- Inbox & Social: Mute/Unsubscribe notifications and set GitHub User Status (emoji + busy)
+- Discussions: Upvote, Lock, and Close discussions via GraphQL

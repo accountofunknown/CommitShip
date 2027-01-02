@@ -47,6 +47,8 @@ fun NotificationsSheet(
     onRefresh: () -> Unit,
     onToggleShowAll: (Boolean) -> Unit,
     onMarkRead: (String) -> Unit,
+    onMuteThread: (String) -> Unit = {},
+    onMarkDone: (String) -> Unit = {},
     onMarkAllRead: () -> Unit,
     onLoadMore: () -> Unit,
     onOpenUrl: (String) -> Unit,
@@ -182,13 +184,26 @@ fun NotificationsSheet(
                                     )
                                 }
                                 Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = item.subject.title,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (item.unread) FontWeight.SemiBold else FontWeight.Normal,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = item.subject.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (item.unread) FontWeight.SemiBold else FontWeight.Normal,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = { onMuteThread(item.id) }) {
+                                        Text("Mute")
+                                    }
+                                    TextButton(onClick = { onMarkDone(item.id) }) {
+                                        Text("Done")
+                                    }
+                                }
                             }
                         }
                     }

@@ -1,0 +1,5 @@
+v3.7.0 — PR Suggestions, Cherry-Pick/Revert, WorkManager Polling & Foldable Split:
+- One-tap Commit Suggestion on PR ```suggestion comments + File-Tree Jump card
+- Server-side Commit Cherry-Pick & Revert onto any target branch
+- Real 15-minute WorkManager background notification polling with Android channels
+- Jetpack WindowManager foldable hinge posture + full two-pane split GitHubHubScreen

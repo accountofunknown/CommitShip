@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -43,6 +44,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -52,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -59,6 +62,8 @@ import androidx.compose.ui.unit.dp
 import io.commitship.app.data.SafetyGuardPreferences
 import io.commitship.app.data.ThemePreference
 import io.commitship.app.ui.CommitShipUiState
+import io.commitship.app.widget.CommitShipAppWidgetProvider
+import io.commitship.app.widget.CommitShipContributionWidgetProvider
 import io.commitship.app.ui.components.SecureScreenEffect
 import io.commitship.app.ui.theme.LocalDiffColors
 import io.commitship.app.ui.theme.MonoCodeStyle
@@ -68,6 +73,9 @@ import io.commitship.app.ui.theme.MonoCodeStyle
 fun SettingsAuthScreen(
     uiState: CommitShipUiState,
     onSignIn: (String) -> Unit,
+    onSwitchAccount: (String) -> Unit = {},
+    onRemoveAccount: (String) -> Unit = {},
+    onSetActiveHost: (String) -> Unit = {},
     onSignOut: () -> Unit,
     onSelectTheme: (ThemePreference) -> Unit,
     onUpdateSafetyGuards: (SafetyGuardPreferences) -> Unit,
@@ -77,6 +85,7 @@ fun SettingsAuthScreen(
         executableRules: List<String>,
     ) -> Unit,
     onBack: (() -> Unit)?,
+    onOpenUrl: (String) -> Unit = {},
 ) {
     SecureScreenEffect(enabled = true)
     BackHandler(enabled = onBack != null) {
@@ -318,14 +327,160 @@ fun SettingsAuthScreen(
                                     color = MaterialTheme.colorScheme.onPrimary,
                                 )
                             } else {
-                                Text(if (uiState.hasToken) "Update & Verify Token" else "Connect GitHub")
+                                Text(if (uiState.hasToken) "Add / Update Account Token" else "Connect GitHub")
+                            }
+                        }
+
+                        if (uiState.savedAccounts.isNotEmpty()) {
+                            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                            Text(
+                                text = "Saved accounts (${uiState.savedAccounts.size})",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            uiState.savedAccounts.forEach { login ->
+                                val isCurrent = uiState.currentUser?.login.equals(login, ignoreCase = true)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "@$login" + if (isCurrent) " (active)" else "",
+                                        style = MonoCodeStyle,
+                                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (!isCurrent) {
+                                        TextButton(onClick = { onSwitchAccount(login) }) {
+                                            Text("Switch")
+                                        }
+                                    }
+                                    IconButton(onClick = { onRemoveAccount(login) }) {
+                                        Icon(
+                                            Icons.Default.Delete,
+                                            contentDescription = "Remove @$login",
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // Section 2: Appearance Segmented Control (System / Light / Dark)
+
+            // ── Accounts & GHES Custom Host ────────────────────────
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                var hostInput by remember(uiState.activeHost) { mutableStateOf(uiState.activeHost) }
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Accounts & GHES Host", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = if (uiState.activeHost == "github.com") "github.com" else "GHES · ${uiState.activeHost}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Text(
+                        text = "Connect github.com or an HTTPS-only GitHub Enterprise Server host (e.g. git.corp.dev).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = hostInput,
+                            onValueChange = { hostInput = it },
+                            label = { Text("Host (HTTPS)") },
+                            placeholder = { Text("github.com or git.corp.dev") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Button(onClick = { onSetActiveHost(hostInput.trim().ifBlank { "github.com" }) }) {
+                            Text("Save")
+                        }
+                    }
+                    if (uiState.activeHost != "github.com") {
+                        TextButton(onClick = { onSetActiveHost("github.com") }) {
+                            Text("Reset to github.com")
+                        }
+                    }
+                }
+            }
+
+            // ── Home Screen Widgets (Pin CI & Contribution Graph) ─────────────
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                val widgetContext = LocalContext.current
+                var widgetPinNote by remember { mutableStateOf<String?>(null) }
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("Home Screen Widgets", style = MaterialTheme.typography.titleSmall)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Unread Notifications & CI", style = MaterialTheme.typography.bodyMedium)
+                            Text("Active repo, CI status & unread count", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        OutlinedButton(onClick = {
+                            val ok = CommitShipAppWidgetProvider.requestPinWidget(widgetContext, CommitShipAppWidgetProvider::class.java)
+                            widgetPinNote = if (ok) "Pin request sent to launcher." else "Add via your launcher's Widgets menu."
+                        }) { Text("Pin") }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Contribution Graph", style = MaterialTheme.typography.bodyMedium)
+                            Text("Yearly total & recent activity strip", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        OutlinedButton(onClick = {
+                            val ok = CommitShipAppWidgetProvider.requestPinWidget(widgetContext, CommitShipContributionWidgetProvider::class.java)
+                            widgetPinNote = if (ok) "Pin request sent to launcher." else "Add via your launcher's Widgets menu."
+                        }) { Text("Pin") }
+                    }
+                    widgetPinNote?.let {
+                        Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+
+            OAuthDeviceFlowCard(
+            onTokenObtained = onSignIn,
+            onOpenUrl = onOpenUrl,
+        )
+
+        // Section 2: Appearance Segmented Control (System / Light / Dark)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "Appearance",
@@ -414,6 +569,13 @@ fun SettingsAuthScreen(
                             subtitle = "Keep executable bit on gradlew & *.sh",
                             checked = guards.preserveExecutableMode,
                             onCheckedChange = { onUpdateSafetyGuards(guards.copy(preserveExecutableMode = it)) },
+                        )
+                        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                        GuardToggleRow(
+                            title = "Biometric / device lock",
+                            subtitle = "Require fingerprint, face, or device PIN on launch",
+                            checked = guards.biometricLockEnabled,
+                            onCheckedChange = { onUpdateSafetyGuards(guards.copy(biometricLockEnabled = it)) },
                         )
                     }
                 }

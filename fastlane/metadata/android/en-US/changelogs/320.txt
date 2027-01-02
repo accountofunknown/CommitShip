@@ -1,0 +1,6 @@
+v3.2.0 (GitHub Hub Completion):
+- Discussions: Create new discussions by category and post replies via GraphQL
+- Pull Requests: Post inline diff comments by file/line and toggle Hide-Whitespace on diffs
+- Issues & Projects: Pin/Unpin issues and inspect linked Projects v2 boards
+- Security & Git: Dismiss Dependabot/Code Scanning alerts; inspect per-file Commit History & Git Blame
+- Gists & Social: Edit/Fork Gists and manage Blocked users

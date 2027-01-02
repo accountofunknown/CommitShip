@@ -1,0 +1,5 @@
+v2.9.0 (GitHub Hub Expansion):
+- PR CI check-run pills, inline diff review comments & request reviewers
+- Actions Variables CRUD, Environments & Deployments sheet
+- Repo Insights (14d traffic, languages, contributors) & Dependabot/Code Scanning alerts
+- Full GitHub Gists manager (list, view files, create public/secret, delete)

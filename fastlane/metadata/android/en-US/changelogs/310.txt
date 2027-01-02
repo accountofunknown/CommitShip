@@ -1,0 +1,6 @@
+v3.1.0 (GitHub Hub Expansion):
+- PR Convert to Draft / Mark Ready & Auto-Merge
+- Issue Lock/Unlock & one-tap + Branch creation
+- Actions Enable/Disable workflows & Delete completed runs
+- Repo Visibility toggle, Archive & SPDX SBOM viewer
+- Edit Profile, SSH/GPG Keys viewer & Codespaces Start/Stop

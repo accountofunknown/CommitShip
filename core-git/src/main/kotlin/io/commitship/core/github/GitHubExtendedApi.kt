@@ -16,10 +16,13 @@ import okio.ByteString.Companion.decodeBase64
  * Full-featured Git & GitHub REST + GraphQL API layer built strictly on top of [GitHubApiClient],
  * inheriting its HTTPS-only `api.github.com` host lock and Authorization header handling.
  */
+internal val sharedGitHubJson = Json { ignoreUnknownKeys = true }
+
 class GitHubExtendedApi(
-    private val api: GitHubApiClient,
+    internal val api: GitHubApiClient,
 ) {
-    private val baseUrl = GitHubApiClient.BASE_URL
+    internal val baseUrl: String get() = api.apiBaseUrl
+    internal val graphqlUrl: String get() = api.graphqlUrl
     // --- Repository Lifecycle & Team ---
 
     suspend fun createRepository(request: CreateRepoRequest): GitHubRepo =
@@ -238,6 +241,7 @@ class GitHubExtendedApi(
               repository(owner: ${"$"}owner, name: ${"$"}name) {
                 discussions(first: 25, orderBy: {field: UPDATED_AT, direction: DESC}) {
                   nodes {
+                    id
                     number
                     title
                     bodyText
@@ -502,6 +506,207 @@ class GitHubExtendedApi(
         }
     }
 
+    // --- Reactions, Edit/Delete Comments, Milestones, Label CRUD, Sync Fork, Auto Release Notes ---
+
+    suspend fun updateIssueComment(
+        owner: String,
+        repo: String,
+        commentId: Long,
+        body: String,
+    ): IssueCommentItem = api.patchJson(
+        url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/issues/comments/$commentId",
+        payload = CreateCommentRequest(body = body),
+    )
+
+    suspend fun deleteIssueComment(
+        owner: String,
+        repo: String,
+        commentId: Long,
+    ) {
+        api.sendNoContent(
+            method = "DELETE",
+            url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/issues/comments/$commentId",
+        )
+    }
+
+    suspend fun createIssueReaction(
+        owner: String,
+        repo: String,
+        issueNumber: Int,
+        content: String,
+    ): GitHubReactionItem {
+        require(content in SUPPORTED_REACTION_CONTENTS) { "Unsupported reaction: $content" }
+        return api.postJson(
+            url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/issues/$issueNumber/reactions",
+            payload = CreateReactionRequest(content = content),
+        )
+    }
+
+    suspend fun createIssueCommentReaction(
+        owner: String,
+        repo: String,
+        commentId: Long,
+        content: String,
+    ): GitHubReactionItem {
+        require(content in SUPPORTED_REACTION_CONTENTS) { "Unsupported reaction: $content" }
+        return api.postJson(
+            url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/issues/comments/$commentId/reactions",
+            payload = CreateReactionRequest(content = content),
+        )
+    }
+
+    suspend fun listMilestones(
+        owner: String,
+        repo: String,
+        state: String = "all",
+    ): List<GitHubMilestone> = api.getJson(
+        "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/milestones?state=${api.enc(state)}&sort=due_on&direction=asc&per_page=100"
+    )
+
+    suspend fun createMilestone(
+        owner: String,
+        repo: String,
+        title: String,
+        description: String = "",
+        dueOn: String? = null,
+    ): GitHubMilestone {
+        val cleanTitle = title.trim()
+        require(cleanTitle.isNotEmpty()) { "Milestone title cannot be empty" }
+        val normalizedDue = normalizeMilestoneDueOn(dueOn)
+        val payload = buildJsonObject {
+            put("title", cleanTitle)
+            put("state", "open")
+            if (description.isNotBlank()) put("description", description.trim())
+            if (normalizedDue != null) put("due_on", normalizedDue)
+        }
+        return api.postJson(
+            url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/milestones",
+            payload = payload,
+        )
+    }
+
+    suspend fun updateMilestone(
+        owner: String,
+        repo: String,
+        milestoneNumber: Int,
+        title: String? = null,
+        state: String? = null,
+        description: String? = null,
+        dueOn: String? = null,
+    ): GitHubMilestone {
+        val normalizedDue = normalizeMilestoneDueOn(dueOn)
+        val payload = buildJsonObject {
+            title?.trim()?.takeIf { it.isNotEmpty() }?.let { put("title", it) }
+            state?.trim()?.takeIf { it == "open" || it == "closed" }?.let { put("state", it) }
+            description?.let { put("description", it.trim()) }
+            if (normalizedDue != null) put("due_on", normalizedDue)
+        }
+        return api.patchJson(
+            url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/milestones/$milestoneNumber",
+            payload = payload,
+        )
+    }
+
+    suspend fun deleteMilestone(
+        owner: String,
+        repo: String,
+        milestoneNumber: Int,
+    ) {
+        api.sendNoContent(
+            method = "DELETE",
+            url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/milestones/$milestoneNumber",
+        )
+    }
+
+    suspend fun setIssueMilestone(
+        owner: String,
+        repo: String,
+        issueNumber: Int,
+        milestoneNumber: Int?,
+    ): GitHubIssueItem = api.patchJson(
+        url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/issues/$issueNumber",
+        payload = UpdateIssueMilestoneRequest(milestone = milestoneNumber),
+    )
+
+    suspend fun createRepoLabel(
+        owner: String,
+        repo: String,
+        name: String,
+        color: String,
+        description: String = "",
+    ): GitHubLabel {
+        val cleanName = name.trim()
+        require(cleanName.isNotEmpty()) { "Label name cannot be empty" }
+        return api.postJson(
+            url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/labels",
+            payload = CreateLabelRequest(
+                name = cleanName,
+                color = normalizeLabelColorHex(color),
+                description = description.trim(),
+            ),
+        )
+    }
+
+    suspend fun updateRepoLabel(
+        owner: String,
+        repo: String,
+        currentName: String,
+        newName: String,
+        color: String,
+        description: String = "",
+    ): GitHubLabel {
+        val cleanNewName = newName.trim()
+        require(cleanNewName.isNotEmpty()) { "Label name cannot be empty" }
+        return api.patchJson(
+            url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/labels/${api.enc(currentName)}",
+            payload = UpdateLabelRequest(
+                newName = cleanNewName,
+                color = normalizeLabelColorHex(color),
+                description = description.trim(),
+            ),
+        )
+    }
+
+    suspend fun deleteRepoLabel(
+        owner: String,
+        repo: String,
+        name: String,
+    ) {
+        api.sendNoContent(
+            method = "DELETE",
+            url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/labels/${api.enc(name)}",
+        )
+    }
+
+    suspend fun syncForkWithUpstream(
+        owner: String,
+        repo: String,
+        branch: String,
+    ): SyncForkResponse = api.postJson(
+        url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/merge-upstream",
+        payload = SyncForkRequest(branch = branch.trim()),
+    )
+
+    suspend fun generateReleaseNotes(
+        owner: String,
+        repo: String,
+        tagName: String,
+        targetCommitish: String? = null,
+        previousTagName: String? = null,
+    ): GeneratedReleaseNotes {
+        val cleanTag = tagName.trim()
+        require(cleanTag.isNotEmpty()) { "Tag name cannot be empty" }
+        val payload = buildJsonObject {
+            put("tag_name", cleanTag)
+            targetCommitish?.trim()?.takeIf { it.isNotEmpty() }?.let { put("target_commitish", it) }
+            previousTagName?.trim()?.takeIf { it.isNotEmpty() }?.let { put("previous_tag_name", it) }
+        }
+        return api.postJson(
+            url = "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/releases/generate-notes",
+            payload = payload,
+        )
+    }
+
     companion object {
         fun validateBranchDeletionAllowed(branch: String, defaultBranch: String) {
             require(branch.isNotBlank()) { "Branch name cannot be blank" }
@@ -563,10 +768,30 @@ class GitHubExtendedApi(
             return cleaned.decodeBase64()?.utf8() ?: ""
         }
 
+        val SUPPORTED_REACTION_CONTENTS: Set<String> = setOf(
+            "+1", "-1", "laugh", "hooray", "confused", "heart", "rocket", "eyes",
+        )
+
+        private val HEX_COLOR_REGEX = Regex("^[0-9a-fA-F]{6}$")
+        private val DATE_ONLY_REGEX = Regex("^\d{4}-\d{2}-\d{2}$")
+
+        /** Normalizes a label hex color to 6 lowercase hex chars without `#` (defaults to `6e7781`). */
+        fun normalizeLabelColorHex(raw: String): String {
+            val cleaned = raw.trim().removePrefix("#").lowercase()
+            return if (HEX_COLOR_REGEX.matches(cleaned)) cleaned else "6e7781"
+        }
+
+        /** Accepts `YYYY-MM-DD` (expanded to UTC end-of-day) or full ISO-8601 timestamp; returns null if blank. */
+        fun normalizeMilestoneDueOn(raw: String?): String? {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isEmpty()) return null
+            return if (DATE_ONLY_REGEX.matches(trimmed)) "${trimmed}T23:59:59Z" else trimmed
+        }
+
         fun filterPureIssues(items: List<GitHubIssueItem>): List<GitHubIssueItem> =
             items.filterNot { it.isPullRequest }
 
-        private val graphJson = Json { ignoreUnknownKeys = true }
+        private val graphJson = sharedGitHubJson
 
         fun parseDiscussionsGraphQl(rawJson: String): List<DiscussionItem> {
             val root = graphJson.parseToJsonElement(rawJson).jsonObject
@@ -596,6 +821,7 @@ class GitHubExtendedApi(
                 val number = (obj["number"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
                 val title = (obj["title"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
                 DiscussionItem(
+                    id = (obj["id"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
                     number = number,
                     title = title,
                     bodyText = (obj["bodyText"] as? JsonPrimitive)?.contentOrNull.orEmpty(),

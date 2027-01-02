@@ -1,0 +1,6 @@
+v3.0.0 (Stitch GitHub Hub Complete — 3):
+- PR/Issue emoji reactions, edit/delete comments, Milestones & Label CRUD
+- Sync Fork with upstream & Auto-Generate Release Notes
+- PR CI check runs, inline review comments & request reviewers
+- Actions Variables CRUD, Environments, Deployments, Insights, Security & Gists
+- Social Follow Graph, Collaborator Invite/Remove, Branch Protection & instant PR/Issue filters

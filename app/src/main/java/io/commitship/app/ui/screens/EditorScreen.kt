@@ -97,26 +97,6 @@ import io.commitship.app.ui.theme.MonoCodeStyle
 import io.commitship.core.git.EditorTextActions
 import kotlinx.coroutines.launch
 
-private val QUICK_SYMBOLS = listOf(
-    "Tab" to "    ",
-    "{" to "{",
-    "}" to "}",
-    "(" to "(",
-    ")" to ")",
-    "[" to "[",
-    "]" to "]",
-    "<" to "<",
-    ">" to ">",
-    "=" to "=",
-    "\"" to "\"",
-    "'" to "'",
-    ":" to ":",
-    ";" to ";",
-    "/" to "/",
-    "_" to "_",
-    "-" to "-",
-    "$" to "$",
-)
 
 @Composable
 fun EditorScreen(
@@ -188,7 +168,6 @@ private fun CodeEditorWorkspace(
     onToggleZenMode: () -> Unit,
     onOpenUrl: (String) -> Unit = {},
 ) {
-    val clipboard = LocalClipboardManager.current
     val isDark = when (uiState.themePreference) {
         ThemePreference.DARK -> true
         ThemePreference.LIGHT -> false
@@ -602,120 +581,29 @@ private fun CodeEditorWorkspace(
 
         // Find & Replace collapsible bar with Prev/Next match navigation
         if (showFindBar) {
-            val regexInvalid = remember(useRegex, findQuery) { useRegex && !EditorTextActions.isValidRegex(findQuery) }
-            val matchRanges = remember(textFieldValue.text, findQuery, matchCase, useRegex) {
-                EditorTextActions.findMatchRanges(
-                    text = textFieldValue.text,
-                    query = findQuery,
-                    ignoreCase = !matchCase,
-                    useRegex = useRegex,
-                )
-            }
-            Surface(tonalElevation = 1.dp) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OutlinedTextField(
-                            value = findQuery,
-                            onValueChange = {
-                                findQuery = it
-                                currentMatchIndex = 0
-                            },
-                            label = { Text(if (regexInvalid) "Invalid regex" else "Find (${matchRanges.size})") },
-                            isError = regexInvalid,
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                        OutlinedTextField(
-                            value = replaceQuery,
-                            onValueChange = { replaceQuery = it },
-                            label = { Text("Replace") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        FilterChip(
-                            selected = matchCase,
-                            onClick = { matchCase = !matchCase; currentMatchIndex = 0 },
-                            label = { Text("Aa") },
-                        )
-                        FilterChip(
-                            selected = useRegex,
-                            onClick = { useRegex = !useRegex; currentMatchIndex = 0 },
-                            label = { Text(".*") },
-                        )
-                        OutlinedButton(
-                            onClick = { fontSizeSp = (fontSizeSp - 1).coerceAtLeast(10) },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        ) { Text("A-") }
-                        OutlinedButton(
-                            onClick = { fontSizeSp = (fontSizeSp + 1).coerceAtMost(22) },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        ) { Text("A+") }
-                        TextButton(
-                            onClick = {
-                                if (matchRanges.isNotEmpty()) {
-                                    currentMatchIndex = (currentMatchIndex - 1 + matchRanges.size) % matchRanges.size
-                                    val r = matchRanges[currentMatchIndex]
-                                    textFieldValue = textFieldValue.copy(selection = TextRange(r.first, r.last + 1))
-                                    scrollToOffset(r.first)
-                                }
-                            },
-                            enabled = matchRanges.isNotEmpty(),
-                        ) { Text("Prev") }
-                        TextButton(
-                            onClick = {
-                                if (matchRanges.isNotEmpty()) {
-                                    currentMatchIndex = (currentMatchIndex + 1) % matchRanges.size
-                                    val r = matchRanges[currentMatchIndex]
-                                    textFieldValue = textFieldValue.copy(selection = TextRange(r.first, r.last + 1))
-                                    scrollToOffset(r.first)
-                                }
-                            },
-                            enabled = matchRanges.isNotEmpty(),
-                        ) { Text("Next") }
-                        TextButton(
-                            onClick = {
-                                val r = matchRanges.getOrNull(currentMatchIndex) ?: matchRanges.firstOrNull()
-                                if (findQuery.isNotEmpty() && r != null) {
-                                    val replaced = textFieldValue.text.substring(0, r.first) + replaceQuery + textFieldValue.text.substring(r.last + 1)
-                                    pushEdit(TextFieldValue(replaced, TextRange(r.first + replaceQuery.length)))
-                                }
-                            },
-                            enabled = matchRanges.isNotEmpty(),
-                        ) { Text("Replace") }
-                        FilledTonalButton(
-                            onClick = {
-                                if (findQuery.isNotEmpty() && !regexInvalid) {
-                                    val replaced = EditorTextActions.replaceAllMatches(
-                                        text = textFieldValue.text,
-                                        query = findQuery,
-                                        replacement = replaceQuery,
-                                        ignoreCase = !matchCase,
-                                        useRegex = useRegex,
-                                    )
-                                    pushEdit(TextFieldValue(replaced, TextRange(replaced.length)))
-                                }
-                            },
-                            enabled = matchRanges.isNotEmpty(),
-                        ) { Text("All") }
-                    }
-                }
-            }
+            EditorFindReplaceBar(
+                textFieldValue = textFieldValue,
+                findQuery = findQuery,
+                replaceQuery = replaceQuery,
+                matchCase = matchCase,
+                useRegex = useRegex,
+                currentMatchIndex = currentMatchIndex,
+                fontSizeSp = fontSizeSp,
+                onFindQueryChange = {
+                    findQuery = it
+                    currentMatchIndex = 0
+                },
+                onReplaceQueryChange = { replaceQuery = it },
+                onToggleMatchCase = { matchCase = !matchCase; currentMatchIndex = 0 },
+                onToggleUseRegex = { useRegex = !useRegex; currentMatchIndex = 0 },
+                onFontSizeChange = { fontSizeSp = it },
+                onSelectMatch = { idx, r ->
+                    currentMatchIndex = idx
+                    textFieldValue = textFieldValue.copy(selection = TextRange(r.first, r.last + 1))
+                    scrollToOffset(r.first)
+                },
+                onPushEdit = ::pushEdit,
+            )
         }
 
         // Context-aware keyword & snippet completion chips
@@ -890,178 +778,38 @@ private fun CodeEditorWorkspace(
                     }
                 }
 
-                // Stitch editor status bar: zero-allocation live cursor Ln/Col + UTF-8 / EOL / Git file mode
-                val cursorPos = textFieldValue.selection.start.coerceIn(0, textFieldValue.text.length)
-                val (cursorLine, cursorCol) = remember(textFieldValue.text, cursorPos) {
-                    val text = textFieldValue.text
-                    var ln = 1
-                    var lastNl = -1
-                    for (idx in 0 until cursorPos) {
-                        if (text[idx] == '\n') {
-                            ln++
-                            lastNl = idx
-                        }
-                    }
-                    val col = if (lastNl < 0) cursorPos + 1 else cursorPos - lastNl
-                    ln to col
-                }
-                val eolLabel = remember(textFieldValue.text) {
-                    if (textFieldValue.text.contains("\r\n")) "CRLF" else "LF"
-                }
-                val gitModeLabel = remember(session.path, uiState.remoteTree) {
-                    uiState.remoteTree.firstOrNull { it.path == session.path }?.mode
-                        ?: if (session.path.endsWith(".sh") || session.path.endsWith("gradlew")) "100755" else "100644"
-                }
-                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 5.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Ln $cursorLine, Col $cursorCol",
-                            style = MonoCodeStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = "UTF-8 · $eolLabel · $gitModeLabel",
-                            style = MonoCodeStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
-
-                // Touch action bar: Arrow keys + Copy/Cut/Paste + Quick Symbols (with surround-selection)
-                Surface(tonalElevation = 3.dp) {
-                    Column {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            AccessoryKey("←") { moveCursor(-1) }
-                            AccessoryKey("→") { moveCursor(1) }
-                            AccessoryKey("↑") { moveCursorVertical(-1) }
-                            AccessoryKey("↓") { moveCursorVertical(1) }
-                            AccessoryKey("//") {
-                                applyTextResult(
-                                    EditorTextActions.toggleLineComment(
-                                        textFieldValue.text,
-                                        textFieldValue.selection.start,
-                                        session.path,
-                                    )
-                                )
-                            }
-                            AccessoryKey("Dup") {
-                                applyTextResult(
-                                    EditorTextActions.duplicateLine(
-                                        textFieldValue.text,
-                                        textFieldValue.selection.start,
-                                    )
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    val sel = textFieldValue.selection
-                                    if (!sel.collapsed) {
-                                        val s = textFieldValue.text.substring(sel.min, sel.max)
-                                        clipboard.setText(AnnotatedString(s))
-                                    }
-                                },
-                                modifier = Modifier.size(30.dp),
-                            ) { Icon(Icons.Default.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(16.dp)) }
-                            IconButton(
-                                onClick = {
-                                    val sel = textFieldValue.selection
-                                    if (!sel.collapsed) {
-                                        val s = textFieldValue.text.substring(sel.min, sel.max)
-                                        clipboard.setText(AnnotatedString(s))
-                                        val updated = textFieldValue.text.removeRange(sel.min, sel.max)
-                                        pushEdit(TextFieldValue(updated, TextRange(sel.min)))
-                                    }
-                                },
-                                modifier = Modifier.size(30.dp),
-                            ) { Icon(Icons.Default.ContentCut, contentDescription = "Cut", modifier = Modifier.size(16.dp)) }
-                            IconButton(
-                                onClick = {
-                                    val pasted = clipboard.getText()?.text ?: return@IconButton
-                                    val sel = textFieldValue.selection
-                                    val updated = textFieldValue.text.substring(0, sel.min) + pasted + textFieldValue.text.substring(sel.max)
-                                    pushEdit(TextFieldValue(updated, TextRange(sel.min + pasted.length)))
-                                },
-                                modifier = Modifier.size(30.dp),
-                            ) { Icon(Icons.Default.ContentPaste, contentDescription = "Paste", modifier = Modifier.size(16.dp)) }
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(start = 8.dp, end = 8.dp, bottom = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            QUICK_SYMBOLS.forEach { (label, snippet) ->
-                                AccessoryKey(label) {
-                                    applyTextResult(
-                                        EditorTextActions.insertOrSurround(
-                                            text = textFieldValue.text,
-                                            selectionStart = textFieldValue.selection.start,
-                                            selectionEnd = textFieldValue.selection.end,
-                                            symbol = snippet,
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                // Stitch editor status bar & touch action bar
+                EditorStatusBar(
+                    textFieldValue = textFieldValue,
+                    sessionPath = session.path,
+                    remoteTree = uiState.remoteTree,
+                )
+                EditorTouchActionBar(
+                    textFieldValue = textFieldValue,
+                    sessionPath = session.path,
+                    onMoveCursor = ::moveCursor,
+                    onMoveCursorVertical = ::moveCursorVertical,
+                    onApplyTextResult = ::applyTextResult,
+                    onPushEdit = ::pushEdit,
+                )
             }
         }
     }
 
     pendingExitAction?.let { proceed ->
-        AlertDialog(
-            onDismissRequest = { pendingExitAction = null },
-            title = { Text("Unsaved changes") },
-            text = {
-                Text("You have unsaved edits in ${session.path.substringAfterLast('/')}. Save and stage them before leaving?")
+        EditorUnsavedExitDialog(
+            fileName = session.path.substringAfterLast('/'),
+            onSaveAndContinue = {
+                onSave(textFieldValue.text)
+                pendingExitAction = null
+                proceed()
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onSave(textFieldValue.text)
-                        pendingExitAction = null
-                        proceed()
-                    },
-                ) {
-                    Text("Save & continue")
-                }
+            onDiscardAndContinue = {
+                onDiscardDraft()
+                pendingExitAction = null
+                proceed()
             },
-            dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(
-                        onClick = {
-                            onDiscardDraft()
-                            pendingExitAction = null
-                            proceed()
-                        },
-                    ) {
-                        Text("Discard")
-                    }
-                    TextButton(onClick = { pendingExitAction = null }) {
-                        Text("Cancel")
-                    }
-                }
-            },
+            onCancel = { pendingExitAction = null },
         )
     }
 

@@ -195,23 +195,7 @@ fun GitHubHubScreen(
     val context = LocalContext.current
     val foldablePosture by rememberFoldablePosture()
     val effectiveTwoPane = isTwoPane || foldablePosture.isBookPosture
-    val offlineDraftStore = remember(context) { OfflineDraftStore(context) }
-    var offlineDrafts by remember { mutableStateOf(offlineDraftStore.listDrafts()) }
-    var poll15mEnabled by remember { mutableStateOf(CommitShipNotificationChannels.isBackgroundPollEnabled(context)) }
-    var showCreateBranchDialog by remember { mutableStateOf(false) }
-    var showMergeBranchDialog by remember { mutableStateOf(false) }
-    var showCompareDialog by remember { mutableStateOf(false) }
-    var pendingDeleteBranch by remember { mutableStateOf<String?>(null) }
-    var showCreatePrDialog by remember { mutableStateOf(false) }
-    var showCreateIssueDialog by remember { mutableStateOf(false) }
-    var showMilestonesSheet by remember { mutableStateOf(false) }
-    var showLabelsSheet by remember { mutableStateOf(false) }
-    var showDeploymentsSheet by remember { mutableStateOf(false) }
-    var showInsightsSheet by remember { mutableStateOf(false) }
-    var showGistsSheet by remember { mutableStateOf(false) }
-    var showSocialSheet by remember { mutableStateOf(false) }
-    var showProjectsSheet by remember { mutableStateOf(false) }
-    var showWikiSheet by remember { mutableStateOf(false) }
+    val dialogs = remember { GitHubHubDialogsState() }
     val releaseAssetLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val relId = uiState.releases.firstOrNull()?.id ?: return@rememberLauncherForActivityResult
         if (uri != null) {
@@ -223,7 +207,6 @@ fun GitHubHubScreen(
             }
         }
     }
-    var showFileHistorySheet by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Stitch GitHub Hub header
@@ -254,7 +237,7 @@ fun GitHubHubScreen(
                         uiState.currentUser?.login?.let { hub.refreshSocialGraph(it) }
                         hub.refreshKeysAndCodespaces()
                         hub.refreshBlockedUsers()
-                        showSocialSheet = true
+                        dialogs.showSocialSheet = true
                     },
                     color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(10.dp),
@@ -269,7 +252,7 @@ fun GitHubHubScreen(
                 Surface(
                     onClick = {
                         hub.refreshGists()
-                        showGistsSheet = true
+                        dialogs.showGistsSheet = true
                     },
                     color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(10.dp),
@@ -355,7 +338,7 @@ fun GitHubHubScreen(
                     hub.refreshDeploymentsAndVariables()
                     val waitingId = uiState.workflowRuns.firstOrNull { it.status == "waiting" }?.id
                     hub.refreshActionsInfraAndPending(waitingId); hub.loadActionsPlatformExtras(); hub.refreshActionsSecrets()
-                    showDeploymentsSheet = true
+                    dialogs.showDeploymentsSheet = true
                 },
                 onOpenUrl = onOpenUrl,
             )
@@ -376,21 +359,21 @@ fun GitHubHubScreen(
                 hubState = hubState,
                 onRefresh = hub::refreshActiveSection,
                 onSelectBranch = onSelectBranch,
-                onOpenCreateBranch = { showCreateBranchDialog = true },
-                onOpenMergeBranch = { showMergeBranchDialog = true },
-                onOpenCompare = { showCompareDialog = true },
+                onOpenCreateBranch = { dialogs.showCreateBranchDialog = true },
+                onOpenMergeBranch = { dialogs.showMergeBranchDialog = true },
+                onOpenCompare = { dialogs.showCompareDialog = true },
                 onClearCompare = hub::clearCompare,
-                onRequestDeleteBranch = { pendingDeleteBranch = it },
+                onRequestDeleteBranch = { dialogs.pendingDeleteBranch = it },
                 onInspectCommit = hub::openCommitDetail,
                 onSyncFork = { hub.syncForkWithUpstream(it) },
                 onInspectBranchProtection = { hub.inspectBranchProtection(it) },
-                onOpenFileHistory = { showFileHistorySheet = true },
+                onOpenFileHistory = { dialogs.showFileHistorySheet = true },
             )
             HubSection.PULL_REQUESTS -> PullRequestsPane(
                 hubState = hubState,
                 onRefresh = hub::refreshPullRequests,
                 onFilterChange = hub::setPrFilter,
-                onCreatePr = { showCreatePrDialog = true },
+                onCreatePr = { dialogs.showCreatePrDialog = true },
                 onSelectPr = {
                     hub.refreshMilestones()
                     hub.openPullRequestDetail(it)
@@ -402,22 +385,22 @@ fun GitHubHubScreen(
                 hubState = hubState,
                 onRefresh = hub::refreshIssues,
                 onFilterChange = hub::setIssueFilter,
-                onCreateIssue = { showCreateIssueDialog = true },
+                onCreateIssue = { dialogs.showCreateIssueDialog = true },
                 onSelectIssue = {
                     hub.refreshMilestones()
                     hub.openIssueDetail(it)
                 },
                 onOpenMilestones = {
                     hub.refreshMilestones()
-                    showMilestonesSheet = true
+                    dialogs.showMilestonesSheet = true
                 },
                 onOpenLabels = {
                     hub.refreshRepoLabels()
-                    showLabelsSheet = true
+                    dialogs.showLabelsSheet = true
                 },
                 onOpenProjects = {
                     hub.refreshProjectsV2()
-                    showProjectsSheet = true
+                    dialogs.showProjectsSheet = true
                 },
                 onLoadMore = hub::loadMoreIssues,
             )
@@ -449,7 +432,7 @@ fun GitHubHubScreen(
                 onOpenInsightsAndSecurity = {
                     hub.refreshRepoInsightsAndSecurity()
                     hub.refreshSecurityExtras(); hub.loadSecurityAdminExtras()
-                    showInsightsSheet = true
+                    dialogs.showInsightsSheet = true
                 },
                 onInviteCollaborator = { user, perm -> hub.inviteRepoCollaborator(user, perm) },
                 onRemoveCollaborator = { user -> hub.removeRepoCollaborator(user) },
@@ -515,592 +498,14 @@ fun GitHubHubScreen(
         }
     }
 
-    // --- Dialogs & Detail Sheets ---
 
-    if (showCreateBranchDialog) {
-        var name by remember { mutableStateOf("") }
-        var fromBranch by remember { mutableStateOf(uiState.selectedBranch) }
-        AlertDialog(
-            onDismissRequest = { showCreateBranchDialog = false },
-            title = { Text("Create Branch") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text("New branch name") },
-                        placeholder = { Text("feature/my-change") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = fromBranch,
-                        onValueChange = { fromBranch = it },
-                        label = { Text("Source branch") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        hub.createBranch(name, fromBranch)
-                        showCreateBranchDialog = false
-                    },
-                    enabled = name.isNotBlank() && fromBranch.isNotBlank(),
-                ) { Text("Create") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCreateBranchDialog = false }) { Text("Cancel") }
-            },
-        )
-    }
-
-    if (showMergeBranchDialog) {
-        var base by remember { mutableStateOf(uiState.selectedBranch) }
-        var head by remember { mutableStateOf("") }
-        var message by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showMergeBranchDialog = false },
-            title = { Text("Merge Branches") },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedTextField(
-                        value = base,
-                        onValueChange = { base = it },
-                        label = { Text("Base (target) branch") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = head,
-                        onValueChange = { head = it },
-                        label = { Text("Head (source) branch") },
-                        placeholder = { Text("feature/my-change") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = message,
-                        onValueChange = { message = it },
-                        label = { Text("Merge commit message (optional)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        hub.mergeBranches(base, head, message)
-                        showMergeBranchDialog = false
-                    },
-                    enabled = base.isNotBlank() && head.isNotBlank() && base != head,
-                ) { Text("Merge") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showMergeBranchDialog = false }) { Text("Cancel") }
-            },
-        )
-    }
-
-    if (showCompareDialog) {
-        var base by remember { mutableStateOf(repo.defaultBranch) }
-        var head by remember { mutableStateOf(uiState.selectedBranch) }
-        AlertDialog(
-            onDismissRequest = { showCompareDialog = false },
-            title = { Text("Compare Branches / Refs") },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedTextField(
-                        value = base,
-                        onValueChange = { base = it },
-                        label = { Text("Base ref") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = head,
-                        onValueChange = { head = it },
-                        label = { Text("Head ref") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        hub.compareBranches(base.trim(), head.trim())
-                        showCompareDialog = false
-                    },
-                    enabled = base.isNotBlank() && head.isNotBlank(),
-                ) { Text("Compare") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCompareDialog = false }) { Text("Cancel") }
-            },
-        )
-    }
-
-    pendingDeleteBranch?.let { branchToDelete ->
-        AlertDialog(
-            onDismissRequest = { pendingDeleteBranch = null },
-            title = { Text("Delete branch '$branchToDelete'?") },
-            text = { Text("This deletes the remote branch ref on GitHub. The default branch (${repo.defaultBranch}) is protected.") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        hub.deleteBranch(branchToDelete)
-                        pendingDeleteBranch = null
-                    },
-                ) { Text("Delete") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDeleteBranch = null }) { Text("Cancel") }
-            },
-        )
-    }
-
-    if (showCreatePrDialog) {
-        var title by remember { mutableStateOf("") }
-        var body by remember { mutableStateOf("") }
-        var head by remember { mutableStateOf(uiState.selectedBranch) }
-        var base by remember { mutableStateOf(repo.defaultBranch) }
-        AlertDialog(
-            onDismissRequest = { showCreatePrDialog = false },
-            title = { Text("New Pull Request") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = title,
-                        onValueChange = { title = it },
-                        label = { Text("Title") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = head,
-                        onValueChange = { head = it },
-                        label = { Text("Head branch (your changes)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = base,
-                        onValueChange = { base = it },
-                        label = { Text("Base branch (merge into)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = body,
-                        onValueChange = { body = it },
-                        label = { Text("Description") },
-                        minLines = 2,
-                        maxLines = 4,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        hub.createPullRequest(title, body, head, base)
-                        showCreatePrDialog = false
-                    },
-                    enabled = title.isNotBlank() && head.isNotBlank() && base.isNotBlank() && head != base,
-                ) { Text("Open PR") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCreatePrDialog = false }) { Text("Cancel") }
-            },
-        )
-    }
-
-    if (showCreateIssueDialog) {
-        var title by remember { mutableStateOf("") }
-        var body by remember { mutableStateOf("") }
-        var labels by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showCreateIssueDialog = false },
-            title = { Text("New Issue") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = title,
-                        onValueChange = { title = it },
-                        label = { Text("Title") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = body,
-                        onValueChange = { body = it },
-                        label = { Text("Description") },
-                        minLines = 3,
-                        maxLines = 5,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = labels,
-                        onValueChange = { labels = it },
-                        label = { Text("Labels (comma-separated)") },
-                        placeholder = { Text("bug, enhancement") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        hub.createIssue(title, body, labels)
-                        showCreateIssueDialog = false
-                    },
-                    enabled = title.isNotBlank(),
-                ) { Text("Create Issue") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCreateIssueDialog = false }) { Text("Cancel") }
-            },
-        )
-    }
-
-    hubState.commitDetail?.let { detail ->
-        LaunchedEffect(detail.sha) { hub.loadCommitCommentsAction(detail.sha) }
-        CommitDetailSheet(
-            detail = detail,
-            commitComments = hubState.commitComments,
-            onPostCommitComment = { body -> hub.postCommitCommentAction(detail.sha, body) },
-            defaultBranch = uiState.selectedBranch,
-            onCreateTag = { tag -> hub.tagCommitAction(detail.sha, tag) },
-            onCherryPick = { br -> hub.cherryPickOrRevertCommitAction(br, detail.sha, isRevert = false) },
-            onRevertCommit = { br -> hub.cherryPickOrRevertCommitAction(br, detail.sha, isRevert = true) },
-            onExportPatch = { hub.exportCommitPatchOrDiffAction(detail.sha, false) },
-            onExportDiff = { hub.exportCommitPatchOrDiffAction(detail.sha, true) },
-            exportedPatchPreview = hubState.exportedPatchPreview,
-            onDismiss = hub::closeCommitDetail,
-            onOpenUrl = onOpenUrl,
-        )
-    }
-
-    hubState.selectedPrDetail?.let { prDetail ->
-        PullRequestDetailSheet(
-            detail = prDetail,
-            repoLabels = hubState.repoLabels,
-            milestones = hubState.milestones,
-            reviewThreads = hubState.prReviewThreads,
-            codeowners = hubState.prCodeowners,
-            timelineEvents = hubState.prTimelineEvents,
-            pendingReviewDrafts = hubState.pendingReviewDrafts,
-            onQueuePendingReview = { path, line, body -> hub.queuePendingReviewComment(path, line, body) },
-            onSubmitBatchedReview = { ev, body -> hub.submitBatchedReviewAction(prDetail.pr.number, ev, body) },
-            onRevertPr = { hub.revertPrAction(prDetail.pr.nodeId, prDetail.pr.number) },
-            mergeQueueInfo = hubState.prMergeQueue,
-            onLoadMergeQueue = { hub.loadPrMergeQueueAction(prDetail.pr.number) },
-            onEnqueueMergeQueue = { hub.enqueuePrMergeQueueAction(prDetail.pr.number) },
-            onExportPatch = { hub.exportPrPatchOrDiffAction(prDetail.pr.number, false) },
-            onExportDiff = { hub.exportPrPatchOrDiffAction(prDetail.pr.number, true) },
-            onCommitSuggestion = { path, sLine, eLine, rep ->
-                hub.commitPrSuggestionAction(
-                    prNumber = prDetail.pr.number,
-                    branch = prDetail.pr.head.ref,
-                    path = path,
-                    startLine = sLine,
-                    endLine = eLine,
-                    replacement = rep,
-                )
-            },
-            currentUserLogin = uiState.currentUser?.login,
-            onDismiss = hub::closePullRequestDetail,
-            onComment = { hub.commentOnPullRequest(prDetail.pr.number, it) },
-            onEditComment = { id, body -> hub.editComment(id, body, isPr = true) },
-            onDeleteComment = { id -> hub.deleteComment(id, isPr = true) },
-            onReactIssue = { content -> hub.addIssueReaction(prDetail.pr.number, content, isPr = true) },
-            onReactComment = { id, content -> hub.addCommentReaction(id, content, isPr = true) },
-            onAssignMilestone = { ms -> hub.assignMilestone(prDetail.pr.number, ms, isPr = true) },
-            onRequestReviewers = { raw -> hub.requestPrReviewers(prDetail.pr.number, raw) },
-            onToggleDraft = { toDraft -> hub.togglePrDraft(prDetail.pr.number, prDetail.pr.nodeId, toDraft) },
-            onToggleAutoMerge = { en, method -> hub.togglePrAutoMerge(prDetail.pr.nodeId, en, method) },
-            onPostInlineComment = { path, line, body -> hub.postPrInlineComment(prDetail.pr.number, prDetail.pr.head.sha, path, line, body) },
-            onToggleThreadResolved = { id, resolved -> hub.togglePrReviewThreadResolved(id, resolved) },
-            onReview = { event, body -> hub.submitPullRequestReview(prDetail.pr.number, event, body) },
-            onMerge = { method -> hub.mergePullRequest(prDetail.pr.number, method, null) },
-            onUpdateBranch = { hub.updatePullRequestBranch(prDetail.pr.number, prDetail.pr.head.sha) },
-            onEditPr = { title, body -> hub.editPullRequest(prDetail.pr.number, title, body) },
-            onChangeState = { newState -> hub.updatePullRequestState(prDetail.pr.number, newState) },
-            onAddLabel = { label -> hub.addLabel(prDetail.pr.number, label, isPr = true) },
-            onRemoveLabel = { label -> hub.removeLabel(prDetail.pr.number, label, isPr = true) },
-            onOpenUrl = onOpenUrl,
-        )
-    }
-
-    hubState.selectedIssueDetail?.let { issueDetail ->
-        IssueDetailSheet(
-            detail = issueDetail,
-            repoLabels = hubState.repoLabels,
-            milestones = hubState.milestones,
-            currentUserLogin = uiState.currentUser?.login,
-            onDismiss = hub::closeIssueDetail,
-            onComment = { hub.commentOnIssue(issueDetail.issue.number, it) },
-            onEditComment = { id, body -> hub.editComment(id, body, isPr = false) },
-            onDeleteComment = { id -> hub.deleteComment(id, isPr = false) },
-            onReactIssue = { content -> hub.addIssueReaction(issueDetail.issue.number, content, isPr = false) },
-            onReactComment = { id, content -> hub.addCommentReaction(id, content, isPr = false) },
-            onAssignMilestone = { ms -> hub.assignMilestone(issueDetail.issue.number, ms, isPr = false) },
-            onEditIssue = { title, body -> hub.editIssue(issueDetail.issue.number, title, body) },
-            onToggleSelfAssign = { login, assigned -> hub.toggleIssueSelfAssign(issueDetail.issue.number, login, assigned) },
-            onToggleLock = { locked -> hub.toggleIssueLock(issueDetail.issue.number, locked) },
-            onCreateBranchFromIssue = { hub.createBranchFromIssue(issueDetail.issue.number, issueDetail.issue.title) },
-            onPinIssue = { pin -> hub.pinOrUnpinIssue(issueDetail.issue.nodeId, pin) },
-            onChangeState = { newState -> hub.updateIssueState(issueDetail.issue.number, newState) },
-            onAddLabel = { label -> hub.addLabel(issueDetail.issue.number, label, isPr = false) },
-            onRemoveLabel = { label -> hub.removeLabel(issueDetail.issue.number, label, isPr = false) },
-            onOpenUrl = onOpenUrl,
-        )
-    }
-
-    if (showMilestonesSheet) {
-        MilestonesManagerSheet(
-            milestones = hubState.milestones,
-            loading = hubState.milestonesLoading,
-            actionBusy = hubState.actionBusy,
-            onDismiss = { showMilestonesSheet = false },
-            onRefresh = { hub.refreshMilestones() },
-            onCreateMilestone = { title, desc, due -> hub.createMilestone(title, desc, due) },
-            onToggleState = { num, st -> hub.toggleMilestoneState(num, st) },
-            onDeleteMilestone = { num -> hub.deleteMilestone(num) },
-        )
-    }
-
-    if (showLabelsSheet) {
-        LabelsManagerSheet(
-            labels = hubState.repoLabels,
-            actionBusy = hubState.actionBusy,
-            onDismiss = { showLabelsSheet = false },
-            onRefresh = { hub.refreshRepoLabels() },
-            onCreateLabel = { name, color, desc -> hub.createRepoLabel(name, color, desc) },
-            onUpdateLabel = { cur, newName, color, desc -> hub.updateRepoLabel(cur, newName, color, desc) },
-            onDeleteLabel = { name -> hub.deleteRepoLabel(name) },
-        )
-    }
-
-    if (showDeploymentsSheet) {
-        DeploymentsAndVarsSheet(
-            workflows = hubState.workflows,
-            variables = hubState.actionsVariables,
-            environments = hubState.environments,
-            deployments = hubState.deployments,
-            caches = hubState.actionsCaches,
-            runners = hubState.actionsRunners,
-            checkRunAnnotations = hubState.checkRunAnnotations,
-            pagesInfo = hubState.githubPagesInfo,
-            ghcrPackages = hubState.ghcrPackages,
-            secrets = hubState.actionsSecrets,
-            onPutSecret = { n, v -> hub.putActionsSecretAction(n, v) },
-            onDeleteSecret = { n -> hub.deleteActionsSecretAction(n) },
-            onLoadRepoSecrets = { hub.refreshActionsSecrets() },
-            onLoadEnvSecrets = { env -> hub.loadEnvironmentSecretsAction(env) },
-            onPutEnvSecret = { env, n, v -> hub.upsertEnvironmentSecretAction(env, n, v) },
-            onDeleteEnvSecret = { env, n -> hub.deleteEnvironmentSecretAction(env, n) },
-            onLoadOrgSecrets = { org -> hub.loadOrgSecretsAction(org) },
-            onPutOrgSecret = { org, n, v -> hub.upsertOrgSecretAction(org, n, v) },
-            onDeleteOrgSecret = { org, n -> hub.deleteOrgSecretAction(org, n) },
-            pendingDeploymentRunId = hubState.pendingDeploymentRunId,
-            pendingDeployments = hubState.pendingDeployments,
-            loading = hubState.deploymentsLoading,
-            actionBusy = hubState.actionBusy,
-            onDismiss = { showDeploymentsSheet = false },
-            onRefresh = {
-                hub.refreshDeploymentsAndVariables()
-                val waitingId = uiState.workflowRuns.firstOrNull { it.status == "waiting" }?.id
-                hub.refreshActionsInfraAndPending(waitingId)
-            },
-            onToggleWorkflow = { id, name, active -> hub.toggleWorkflowEnabled(id, name, active) },
-            onDeleteCache = { hub.deleteActionsCacheById(it) },
-            onReviewPendingDeployment = { runId, envId, approve -> hub.reviewPendingDeploymentAction(runId, envId, approve) },
-            onSaveVariable = { name, value, isEdit -> hub.saveActionsVariable(name, value, isEdit) },
-            onDeleteVariable = { name -> hub.deleteActionsVariable(name) },
-        )
-    }
-
-    if (showInsightsSheet) {
-        RepoInsightsSecuritySheet(
-            languages = hubState.repoLanguages,
-            trafficViews = hubState.trafficViews,
-            trafficClones = hubState.trafficClones,
-            contributors = hubState.contributors,
-            dependabotAlerts = hubState.dependabotAlerts,
-            codeScanningAlerts = hubState.codeScanningAlerts,
-            secretScanningAlerts = hubState.secretScanningAlerts,
-            rulesets = hubState.repoRulesets,
-            securityAdvisories = hubState.securityAdvisories,
-            tagProtections = hubState.tagProtections,
-            autolinks = hubState.repoAutolinks,
-            topReferrers = hubState.topTrafficReferrers,
-            topPaths = hubState.topTrafficPaths,
-            webhooks = hubState.repoWebhooks,
-            deployKeys = hubState.repoDeployKeys,
-            customProperties = hubState.repoCustomProperties,
-            submodules = hubState.repoSubmodules,
-            lfsPatterns = hubState.repoLfsPatterns,
-            onCreateDraftAdvisory = { s, d, sev -> hub.createDraftAdvisoryAction(s, d, sev) },
-            onCreateAutolink = { p, u -> hub.createAutolinkAction(p, u) },
-            onRedeliverWebhook = { id -> hub.redeliverWebhookAction(id) },
-            onRenameRepo = { n -> hub.renameRepoAction(n) },
-            onTransferRepo = { o -> hub.transferRepoAction(o) },
-            sbomDocument = hubState.sbomDocument,
-            sbomLoading = hubState.sbomLoading,
-            loading = hubState.insightsLoading,
-            actionBusy = hubState.actionBusy,
-            note = hubState.insightsNote,
-            onDismiss = { showInsightsSheet = false },
-            onRefresh = { hub.refreshRepoInsightsAndSecurity(); hub.refreshSecurityExtras() },
-            onLoadSbom = { hub.loadRepoSbom() },
-            onDismissDependabot = { hub.dismissDependabotAlertById(it) },
-            onCreateBumpPr = { num, pkg, ver -> hub.createDependabotBumpPrAction(num, pkg, ver) },
-            onDismissCodeScan = { hub.dismissCodeScanningAlertById(it) },
-            onOpenUrl = onOpenUrl,
-        )
-    }
-
-    if (showGistsSheet) {
-        GistsManagerSheet(
-            gists = hubState.gists,
-            selectedGist = hubState.selectedGistDetail,
-            loading = hubState.gistsLoading,
-            actionBusy = hubState.actionBusy,
-            onDismiss = { showGistsSheet = false },
-            onRefresh = { hub.refreshGists() },
-            onSelectGist = { id -> hub.openGistDetail(id) },
-            onClearSelectedGist = { hub.closeGistDetail() },
-            onCreateGist = { file, content, desc, pub -> hub.createGist(file, content, desc, pub) },
-            onEditGist = { id, file, content, desc -> hub.editExistingGist(id, file, content, desc) },
-            onForkGist = { id -> hub.forkExistingGist(id) },
-            onDeleteGist = { id -> hub.deleteGist(id) },
-            gistRevisions = hubState.gistRevisions,
-            onLoadGistRevisions = { id -> hub.loadGistRevisionsAction(id) },
-            onOpenUrl = onOpenUrl,
-        )
-    }
-
-    if (showSocialSheet) {
-        LaunchedEffect(showSocialSheet) { hub.loadAccountSocialExtras(uiState.currentUser?.login.orEmpty()) }
-        SocialProfileSheet(
-            currentUserLogin = uiState.currentUser?.login,
-            followers = hubState.followers,
-            following = hubState.following,
-            sshKeys = hubState.sshKeys,
-            gpgKeys = hubState.gpgKeys,
-            codespaces = hubState.codespaces,
-            blockedUsers = hubState.blockedUsers,
-            contributions = hubState.myContributions,
-            organizations = hubState.myOrganizations,
-            activityFeed = hubState.myActivityFeed,
-            emails = hubState.myEmails,
-            offlineDrafts = offlineDrafts,
-            cacheSizeKb = offlineDraftStore.approxCacheSizeKb(),
-            poll15mEnabled = poll15mEnabled,
-            onTogglePoll15m = { enabled ->
-                poll15mEnabled = enabled
-                CommitShipNotificationChannels.setBackgroundPollEnabled(context, enabled)
-            },
-            onClearOfflineDrafts = {
-                offlineDraftStore.clearAll()
-                offlineDrafts = emptyList()
-            },
-            onSyncWidget = {
-                CommitShipAppWidgetProvider.updateSnapshot(
-                    context = context,
-                    repoName = uiState.selectedRepo?.fullName ?: "CommitShip",
-                    ciStatus = uiState.workflowRuns.firstOrNull()?.conclusion ?: "Ready",
-                    unreadCount = hubState.unreadNotificationCount,
-                    contributionsTotal = hubState.myContributions.totalContributions,
-                )
-            },
-            onExportCodespaceBranch = { name -> hub.exportCodespaceBranchAction(name) },
-            checkedTarget = hubState.checkedFollowTarget,
-            checkedFollowing = hubState.checkedFollowState,
-            loading = hubState.socialLoading || hubState.accountExtrasLoading,
-            actionBusy = hubState.actionBusy,
-            onDismiss = { showSocialSheet = false },
-            onRefresh = {
-                uiState.currentUser?.login?.let { hub.refreshSocialGraph(it) }
-                hub.refreshKeysAndCodespaces()
-                hub.refreshBlockedUsers()
-            },
-            onLookupUser = { hub.lookupFollowStatus(it) },
-            onToggleFollow = { user, following ->
-                hub.toggleFollowUser(user, following, uiState.currentUser?.login)
-            },
-            onUpdateProfile = { name, bio, company, loc, blog -> hub.updateMyProfile(name, bio, company, loc, blog) },
-            onToggleCodespace = { name, start -> hub.toggleCodespace(name, start) },
-            onToggleBlockUser = { user, block -> hub.toggleBlockUser(user, block) },
-            onChangeUserStatus = { emoji, msg, busy -> hub.updateMyUserStatus(emoji, msg, busy) },
-            onOpenUrl = onOpenUrl,
-        )
-    }
-
-    hubState.branchProtectionTarget?.let { targetBranch ->
-        BranchProtectionSheet(
-            branchName = targetBranch,
-            info = hubState.branchProtectionInfo,
-            message = hubState.branchProtectionMessage,
-            onDismiss = { hub.closeBranchProtection() },
-        )
-    }
-
-    if (showWikiSheet) {
-        RepoWikiSheet(
-            snapshot = hubState.wikiSnapshot,
-            loading = hubState.wikiLoading,
-            error = hubState.wikiError,
-            onDismiss = { showWikiSheet = false },
-            onRefresh = { hub.loadRepoWiki(tokenProvider) },
-            onSavePage = { fname, content, msg ->
-                hub.saveRepoWikiPage(
-                    tokenProvider = tokenProvider,
-                    filename = fname,
-                    content = content,
-                    commitMessage = msg,
-                    authorName = uiState.currentUser?.login.orEmpty(),
-                    authorEmail = "${uiState.currentUser?.login ?: "user"}@users.noreply.github.com",
-                )
-            },
-        )
-    }
-
-    if (showProjectsSheet) {
-        ProjectsV2Sheet(
-            projects = hubState.projectsV2,
-            onAddDraftItem = { pid, title -> hub.addProjectV2DraftAction(pid, title) },
-            loading = hubState.projectsV2Loading,
-            onDismiss = { showProjectsSheet = false },
-            onRefresh = { hub.refreshProjectsV2() },
-            onOpenUrl = onOpenUrl,
-        )
-    }
-
-    if (showFileHistorySheet) {
-        FileHistoryBlameSheet(
-            initialPath = hubState.fileHistoryPath,
-            commits = hubState.fileHistoryCommits,
-            blameRanges = hubState.fileBlameRanges,
-            loading = hubState.fileHistoryLoading,
-            onDismiss = { showFileHistorySheet = false },
-            onLoadPath = { hub.loadFileHistoryAndBlame(it) },
-            onInspectCommit = { sha ->
-                showFileHistorySheet = false
-                hub.openCommitDetail(sha)
-            },
-        )
-    }
+    GitHubHubSheetHost(
+        repo = repo,
+        uiState = uiState,
+        hubState = hubState,
+        hub = hub,
+        dialogs = dialogs,
+        tokenProvider = tokenProvider,
+        onOpenUrl = onOpenUrl,
+    )
 }

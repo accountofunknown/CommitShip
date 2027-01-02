@@ -155,6 +155,9 @@ import io.commitship.app.ui.revertPrAction
 import io.commitship.app.ui.submitBatchedReviewAction
 import io.commitship.app.ui.tagCommitAction
 import io.commitship.app.ui.transferRepoAction
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.runtime.LaunchedEffect
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -454,7 +457,7 @@ fun GitHubHubScreen(
                 onArchiveRepo = { hub.archiveCurrentRepo() },
                 onDeleteRepo = { hub.deleteCurrentRepoAction() },
                 onLoadStarLists = { hub.loadStarListsAction() },
-                onExportBranchArchive = { ref, tarball -> hub.exportBranchArchiveAction(hubContext, ref, tarball) },
+                onExportBranchArchive = { ref, tarball -> hub.exportBranchArchiveAction(context, ref, tarball) },
                 onCheckAttestations = { digest -> hub.checkReleaseAttestationsAction(digest) },
                 onUpdateRepoInfo = { desc, home, topics -> hub.updateRepoMetadata(desc, home, topics) },
                 onOpenUrl = onOpenUrl,
@@ -489,7 +492,7 @@ fun GitHubHubScreen(
                                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text("Active PR #${topPr.number}", style = MaterialTheme.typography.labelMedium)
                                     Text(topPr.title, style = MaterialTheme.typography.bodySmall, maxLines = 2)
-                                    TextButton(onClick = { hub.openPullRequestDetail(topPr.number) }) {
+                                    TextButton(onClick = { hub.openPullRequestDetail(topPr) }) {
                                         Text("Open Full PR Review")
                                     }
                                 }
@@ -500,7 +503,7 @@ fun GitHubHubScreen(
                                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text("Latest Issue #${topIssue.number}", style = MaterialTheme.typography.labelMedium)
                                     Text(topIssue.title, style = MaterialTheme.typography.bodySmall, maxLines = 2)
-                                    TextButton(onClick = { hub.openIssueDetail(topIssue.number) }) {
+                                    TextButton(onClick = { hub.openIssueDetail(topIssue) }) {
                                         Text("Open Issue")
                                     }
                                 }
@@ -799,8 +802,8 @@ fun GitHubHubScreen(
             timelineEvents = hubState.prTimelineEvents,
             pendingReviewDrafts = hubState.pendingReviewDrafts,
             onQueuePendingReview = { path, line, body -> hub.queuePendingReviewComment(path, line, body) },
-            onSubmitBatchedReview = { ev, body -> hub.submitBatchedReviewAction(detail.pr.number, ev, body) },
-            onRevertPr = { hub.revertPrAction(detail.pr.nodeId, detail.pr.number) },
+            onSubmitBatchedReview = { ev, body -> hub.submitBatchedReviewAction(prDetail.pr.number, ev, body) },
+            onRevertPr = { hub.revertPrAction(prDetail.pr.nodeId, prDetail.pr.number) },
             mergeQueueInfo = hubState.prMergeQueue,
             onLoadMergeQueue = { hub.loadPrMergeQueueAction(prDetail.pr.number) },
             onEnqueueMergeQueue = { hub.enqueuePrMergeQueueAction(prDetail.pr.number) },
@@ -808,8 +811,8 @@ fun GitHubHubScreen(
             onExportDiff = { hub.exportPrPatchOrDiffAction(prDetail.pr.number, true) },
             onCommitSuggestion = { path, sLine, eLine, rep ->
                 hub.commitPrSuggestionAction(
-                    prNumber = detail.pr.number,
-                    branch = detail.pr.head.ref,
+                    prNumber = prDetail.pr.number,
+                    branch = prDetail.pr.head.ref,
                     path = path,
                     startLine = sLine,
                     endLine = eLine,

@@ -34,6 +34,9 @@ class GitWikiClient(
     private val tokenProvider: () -> String?,
     httpClient: OkHttpClient = GitHubApiClient.defaultClient(),
 ) {
+    internal data class RawGitObject(val type: Int, val data: ByteArray)
+    internal data class GitTreeEntry(val mode: String, val name: String, val shaHex: String)
+
     private val client = httpClient.newBuilder()
         .addNetworkInterceptor { chain ->
             val u = chain.request().url
@@ -175,8 +178,6 @@ class GitWikiClient(
         private const val OBJ_OFS_DELTA = 6
         private const val OBJ_REF_DELTA = 7
 
-        internal data class RawGitObject(val type: Int, val data: ByteArray)
-        internal data class GitTreeEntry(val mode: String, val name: String, val shaHex: String)
 
         internal fun pktLine(s: String): String {
             val len = s.toByteArray(Charsets.UTF_8).size + 4

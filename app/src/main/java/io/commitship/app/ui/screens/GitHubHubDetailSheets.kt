@@ -70,6 +70,10 @@ import io.commitship.core.github.SubIssueItem
 import io.commitship.core.github.PrMergeQueueInfo
 import io.commitship.core.github.extractSuggestionBlock
 import io.commitship.core.github.filterPatchHideWhitespace
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.text.style.TextOverflow
 
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -107,6 +111,11 @@ internal fun CommitDetailSheet(
                     IconButton(onClick = { clipboard.setText(AnnotatedString(detail.sha)) }) {
                         Icon(Icons.Default.ContentCopy, contentDescription = "Copy full SHA", modifier = Modifier.size(18.dp))
                     }
+                    if (detail.htmlUrl.isNotBlank()) {
+                        TextButton(onClick = { onOpenUrl(detail.htmlUrl) }) { Text("GitHub") }
+                    }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onExportPatch) { Text("Export .patch") }
                 OutlinedButton(onClick = onExportDiff) { Text("Export .diff") }
@@ -131,11 +140,6 @@ internal fun CommitDetailSheet(
                     }
                 }
             }
-                    if (detail.htmlUrl.isNotBlank()) {
-                        TextButton(onClick = { onOpenUrl(detail.htmlUrl) }) { Text("GitHub") }
-                    }
-                }
-            }
             Text(detail.commit.message, style = MaterialTheme.typography.bodyMedium)
             Text(
                 text = "+${detail.stats.additions} / -${detail.stats.deletions} across ${detail.files.size} file(s)",
@@ -149,38 +153,7 @@ internal fun CommitDetailSheet(
                 contentPadding = PaddingValues(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (showFileTree) {
-                    item(key = "pr_file_tree_jump") {
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text("Jump to file (${detail.files.size})", style = MaterialTheme.typography.labelMedium)
-                                    if (jumpFileFilter != null) {
-                                        TextButton(onClick = { jumpFileFilter = null }) { Text("All files") }
-                                    }
-                                }
-                                detail.files.forEach { tf ->
-                                    TextButton(
-                                        onClick = { jumpFileFilter = tf.filename; showFileTree = false },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Text(
-                                            text = "${tf.filename} (+${tf.additions} -${tf.deletions})",
-                                            style = MonoCodeStyle,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                val visiblePrFiles = if (jumpFileFilter == null) detail.files else detail.files.filter { it.filename == jumpFileFilter }
-                items(visiblePrFiles, key = { it.filename }) { f ->
+                items(detail.files, key = { it.filename }) { f ->
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                         modifier = Modifier.fillMaxWidth(),
@@ -517,7 +490,38 @@ internal fun PullRequestDetailSheet(
                         )
                     }
                 }
-                items(detail.files, key = { it.filename }) { f ->
+                if (showFileTree) {
+                    item(key = "pr_file_tree_jump") {
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("Jump to file (${detail.files.size})", style = MaterialTheme.typography.labelMedium)
+                                    if (jumpFileFilter != null) {
+                                        TextButton(onClick = { jumpFileFilter = null }) { Text("All files") }
+                                    }
+                                }
+                                detail.files.forEach { tf ->
+                                    TextButton(
+                                        onClick = { jumpFileFilter = tf.filename; showFileTree = false },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(
+                                            text = "${tf.filename} (+${tf.additions} -${tf.deletions})",
+                                            style = MonoCodeStyle,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                val visiblePrFiles = if (jumpFileFilter == null) detail.files else detail.files.filter { it.filename == jumpFileFilter }
+                items(visiblePrFiles, key = { it.filename }) { f ->
                     val isViewed = f.filename in viewedFiles
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),

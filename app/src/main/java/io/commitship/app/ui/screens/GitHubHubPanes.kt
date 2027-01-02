@@ -774,17 +774,17 @@ internal fun DiscussionsPane(
                                     enabled = !hubState.actionBusy,
                                 ) { Text("Close") }
                                 TextButton(
-                                    onClick = { replyTarget = disc }
-                        TextButton(
-                            onClick = { onPinDiscussion(disc.id) },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                        ) { Text("Pin") }
-                        TextButton(
-                            onClick = { onDeleteDiscussion(disc.id) },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                        ) { Text("Delete") },
+                                    onClick = { replyTarget = disc },
                                     enabled = !hubState.actionBusy,
                                 ) { Text("Reply") }
+                                TextButton(
+                                    onClick = { onPinDiscussion(disc.id) },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                ) { Text("Pin") }
+                                TextButton(
+                                    onClick = { onDeleteDiscussion(disc.id) },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                ) { Text("Delete") }
                             }
                         }
                     }

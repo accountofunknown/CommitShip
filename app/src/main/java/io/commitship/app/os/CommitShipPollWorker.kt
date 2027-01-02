@@ -93,7 +93,7 @@ class CommitShipPollWorker(
                         nm.notify(item.id.hashCode(), notif)
                     }
                 }
-                prefs.edit().putStringSet(KEY_SEEN_IDS, seen.takeLast(50).toSet()).apply()
+                prefs.edit().putStringSet(KEY_SEEN_IDS, seen.toList().takeLast(50).toSet()).apply()
             }
             Result.success()
         } catch (e: Exception) {

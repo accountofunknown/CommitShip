@@ -446,7 +446,7 @@ fun CommitShipApp(
                 )
                 AppTab.HUB, AppTab.RELEASES_CI -> GitHubHubScreen(
                     uiState = uiState,
-                    isTwoPane = isExpanded && adaptiveSplitMode,
+                    isTwoPane = isExpandedWidth && splitPaneEnabled,
                     tokenProvider = viewModel::currentToken,
                     hubState = hubState,
                     hub = viewModel.hub,

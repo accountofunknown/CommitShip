@@ -81,6 +81,8 @@ import io.commitship.core.git.ChangeType
 import io.commitship.core.git.FileDiffItem
 import io.commitship.core.git.SyncMode
 import java.util.Locale
+import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material3.OutlinedButton
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

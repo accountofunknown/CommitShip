@@ -76,7 +76,7 @@ fun GitHubHubController.queuePendingReviewComment(path: String, line: Int, body:
     if (body.isBlank()) return
     val draft = PendingReviewDraftComment(path = path, line = maxOf(1, line), body = body.trim())
     _state.update { it.copy(pendingReviewDrafts = it.pendingReviewDrafts + draft) }
-    onMessage("Added comment to batched pending review")
+    onSnackbar("Added comment to batched pending review")
 }
 
 fun GitHubHubController.submitBatchedReviewAction(prNumber: Int, event: String, body: String) {
@@ -86,28 +86,28 @@ fun GitHubHubController.submitBatchedReviewAction(prNumber: Int, event: String, 
         try {
             extApi.submitBatchedPrReview(repo.owner.login, repo.name, prNumber, event, body, drafts)
             _state.update { it.copy(pendingReviewDrafts = emptyList()) }
-            onMessage("Submitted batched review (${drafts.size} inline comment(s))")
-            openPullRequestDetail(prNumber)
+            onSnackbar("Submitted batched review (${drafts.size} inline comment(s))")
+            _state.value.selectedPrDetail?.pr?.let { openPullRequestDetail(it) }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Review submit failed: ${e.message}")
+            onSnackbar("Review submit failed: ${e.message}")
         }
     }
 }
 
 fun GitHubHubController.revertPrAction(prNodeId: String, prNumber: Int) {
     if (prNodeId.isBlank()) {
-        onMessage("PR node ID unavailable for revert")
+        onSnackbar("PR node ID unavailable for revert")
         return
     }
     scope.launch {
         try {
             extApi.revertPullRequest(prNodeId, "Revert PR #$prNumber")
-            onMessage("Revert PR created for #$prNumber")
+            onSnackbar("Revert PR created for #$prNumber")
             refreshPullRequests()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Revert PR failed: ${e.message}")
+            onSnackbar("Revert PR failed: ${e.message}")
         }
     }
 }
@@ -145,11 +145,11 @@ fun GitHubHubController.toggleIssueTaskItem(issueNumber: Int, currentBody: Strin
     scope.launch {
         try {
             extApi.updateIssueBody(repo.owner.login, repo.name, issueNumber, updatedBody)
-            onMessage("Updated tasklist item")
-            openIssueDetail(issueNumber)
+            onSnackbar("Updated tasklist item")
+            _state.value.selectedIssueDetail?.issue?.let { openIssueDetail(it) }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Tasklist update failed: ${e.message}")
+            onSnackbar("Tasklist update failed: ${e.message}")
         }
     }
 }
@@ -159,11 +159,11 @@ fun GitHubHubController.transferIssueAction(issueNodeId: String, targetRepoNodeI
     scope.launch {
         try {
             extApi.transferIssue(issueNodeId, targetRepoNodeId)
-            onMessage("Issue transferred")
+            onSnackbar("Issue transferred")
             refreshIssues()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Transfer failed: ${e.message}")
+            onSnackbar("Transfer failed: ${e.message}")
         }
     }
 }
@@ -173,11 +173,11 @@ fun GitHubHubController.convertIssueToDiscussionAction(issueNodeId: String, cate
     scope.launch {
         try {
             extApi.convertIssueToDiscussion(issueNodeId, categoryId)
-            onMessage("Issue converted to discussion")
+            onSnackbar("Issue converted to discussion")
             refreshIssues()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Convert to discussion failed: ${e.message}")
+            onSnackbar("Convert to discussion failed: ${e.message}")
         }
     }
 }
@@ -187,10 +187,10 @@ fun GitHubHubController.minimizeCommentAction(commentNodeId: String, reason: Str
     scope.launch {
         try {
             extApi.minimizeComment(commentNodeId, reason)
-            onMessage("Comment hidden ($reason)")
+            onSnackbar("Comment hidden ($reason)")
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Hide comment failed: ${e.message}")
+            onSnackbar("Hide comment failed: ${e.message}")
         }
     }
 }
@@ -200,11 +200,11 @@ fun GitHubHubController.addProjectV2DraftAction(projectId: String, title: String
     scope.launch {
         try {
             extApi.addProjectV2DraftIssue(projectId, title.trim(), body.trim())
-            onMessage("Added draft item to project")
+            onSnackbar("Added draft item to project")
             refreshProjectsV2()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Add draft item failed: ${e.message}")
+            onSnackbar("Add draft item failed: ${e.message}")
         }
     }
 }
@@ -243,11 +243,11 @@ fun GitHubHubController.deleteReleaseAssetAction(assetId: Long) {
     scope.launch {
         try {
             extApi.deleteReleaseAsset(repo.owner.login, repo.name, assetId)
-            onMessage("Release asset deleted")
-            refreshReleases()
+            onSnackbar("Release asset deleted")
+            onRefreshReleasesAndCi()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Delete asset failed: ${e.message}")
+            onSnackbar("Delete asset failed: ${e.message}")
         }
     }
 }
@@ -287,11 +287,11 @@ fun GitHubHubController.createDraftAdvisoryAction(summary: String, description: 
     scope.launch {
         try {
             extApi.createDraftSecurityAdvisory(repo.owner.login, repo.name, summary.trim(), description.trim(), severity)
-            onMessage("Draft security advisory created")
+            onSnackbar("Draft security advisory created")
             loadSecurityAdminExtras()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Advisory failed: ${e.message}")
+            onSnackbar("Advisory failed: ${e.message}")
         }
     }
 }
@@ -302,11 +302,11 @@ fun GitHubHubController.createAutolinkAction(prefix: String, urlTemplate: String
     scope.launch {
         try {
             extApi.createAutolink(repo.owner.login, repo.name, prefix.trim(), urlTemplate.trim())
-            onMessage("Autolink added")
+            onSnackbar("Autolink added")
             loadSecurityAdminExtras()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Autolink failed: ${e.message}")
+            onSnackbar("Autolink failed: ${e.message}")
         }
     }
 }
@@ -316,10 +316,10 @@ fun GitHubHubController.redeliverWebhookAction(hookId: Long) {
     scope.launch {
         try {
             val ok = extApi.redeliverLatestWebhook(repo.owner.login, repo.name, hookId)
-            onMessage(if (ok) "Webhook redelivery triggered" else "No prior deliveries found for webhook")
+            onSnackbar(if (ok) "Webhook redelivery triggered" else "No prior deliveries found for webhook")
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Redeliver failed: ${e.message}")
+            onSnackbar("Redeliver failed: ${e.message}")
         }
     }
 }
@@ -330,10 +330,10 @@ fun GitHubHubController.transferRepoAction(newOwner: String) {
     scope.launch {
         try {
             extApi.transferRepository(repo.owner.login, repo.name, newOwner.trim())
-            onMessage("Repository transfer requested to $newOwner")
+            onSnackbar("Repository transfer requested to $newOwner")
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Transfer repo failed: ${e.message}")
+            onSnackbar("Transfer repo failed: ${e.message}")
         }
     }
 }
@@ -344,10 +344,10 @@ fun GitHubHubController.renameRepoAction(newName: String) {
     scope.launch {
         try {
             extApi.renameRepository(repo.owner.login, repo.name, newName.trim())
-            onMessage("Repository renamed to $newName")
+            onSnackbar("Repository renamed to $newName")
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Rename repo failed: ${e.message}")
+            onSnackbar("Rename repo failed: ${e.message}")
         }
     }
 }
@@ -356,11 +356,11 @@ fun GitHubHubController.pinRepoDiscussion(discussionId: String) {
     scope.launch {
         try {
             extApi.pinDiscussion(discussionId)
-            onMessage("Discussion pinned")
+            onSnackbar("Discussion pinned")
             refreshDiscussions()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Pin discussion failed: ${e.message}")
+            onSnackbar("Pin discussion failed: ${e.message}")
         }
     }
 }
@@ -369,11 +369,11 @@ fun GitHubHubController.deleteRepoDiscussion(discussionId: String) {
     scope.launch {
         try {
             extApi.deleteDiscussion(discussionId)
-            onMessage("Discussion deleted")
+            onSnackbar("Discussion deleted")
             refreshDiscussions()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Delete discussion failed: ${e.message}")
+            onSnackbar("Delete discussion failed: ${e.message}")
         }
     }
 }
@@ -382,11 +382,11 @@ fun GitHubHubController.markDiscussionAnswer(commentNodeId: String) {
     scope.launch {
         try {
             extApi.markDiscussionCommentAsAnswer(commentNodeId)
-            onMessage("Marked as accepted answer")
+            onSnackbar("Marked as accepted answer")
             refreshDiscussions()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Mark answer failed: ${e.message}")
+            onSnackbar("Mark answer failed: ${e.message}")
         }
     }
 }
@@ -410,11 +410,11 @@ fun GitHubHubController.postCommitCommentAction(sha: String, body: String, path:
     scope.launch {
         try {
             extApi.createCommitComment(repo.owner.login, repo.name, sha, body.trim(), path, line)
-            onMessage("Commit comment posted")
+            onSnackbar("Commit comment posted")
             loadCommitCommentsAction(sha)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Commit comment failed: ${e.message}")
+            onSnackbar("Commit comment failed: ${e.message}")
         }
     }
 }
@@ -425,10 +425,10 @@ fun GitHubHubController.tagCommitAction(sha: String, tagName: String) {
     scope.launch {
         try {
             extApi.createLightweightTag(repo.owner.login, repo.name, tagName.trim(), sha)
-            onMessage("Created tag ${tagName.trim()}")
+            onSnackbar("Created tag ${tagName.trim()}")
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Tag creation failed: ${e.message}")
+            onSnackbar("Tag creation failed: ${e.message}")
         }
     }
 }
@@ -449,10 +449,10 @@ fun GitHubHubController.exportCodespaceBranchAction(name: String) {
     scope.launch {
         try {
             extApi.exportCodespaceToBranch(name)
-            onMessage("Exported codespace changes to branch")
+            onSnackbar("Exported codespace changes to branch")
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Codespace export failed: ${e.message}")
+            onSnackbar("Codespace export failed: ${e.message}")
         }
     }
 }
@@ -462,10 +462,10 @@ fun GitHubHubController.markNotificationDoneAction(threadId: String) {
         try {
             extApi.markNotificationDone(threadId)
             _state.update { st -> st.copy(notifications = st.notifications.filterNot { it.id == threadId }) }
-            onMessage("Notification marked done")
+            onSnackbar("Notification marked done")
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Mark done failed: ${e.message}")
+            onSnackbar("Mark done failed: ${e.message}")
         }
     }
 }

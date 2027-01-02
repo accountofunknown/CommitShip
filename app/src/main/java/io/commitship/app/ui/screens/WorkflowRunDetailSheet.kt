@@ -44,6 +44,10 @@ import androidx.compose.ui.unit.dp
 import io.commitship.app.ui.WorkflowRunInspectorState
 import io.commitship.app.ui.theme.LocalDiffColors
 import io.commitship.app.ui.theme.MonoCodeStyle
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -170,14 +174,14 @@ fun WorkflowRunDetailSheet(
                                 ) {
                                     Text(
                                         text = art.name,
-                                TextButton(onClick = { onInspectArtifactZip(art.id, art.name) }) {
-                                    Text("Inspect ZIP")
-                                }
                                         style = MonoCodeStyle,
                                         modifier = Modifier.weight(1f),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    TextButton(onClick = { onInspectArtifactZip(art.id, art.name) }) {
+                                        Text("Inspect ZIP")
+                                    }
                                     Spacer(Modifier.width(8.dp))
                                     Text(
                                         text = if (art.expired) "Expired" else formatArtifactSize(art.sizeInBytes),
@@ -253,15 +257,15 @@ fun WorkflowRunDetailSheet(
                                 ) {
                                     Text(
                                         text = "${job.name} (${job.conclusion ?: job.status})",
-                                TextButton(onClick = { onDownloadRawJobLog(job.id) }) {
-                                    Text("Raw Log")
-                                }
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.weight(1f),
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    TextButton(onClick = { onDownloadRawJobLog(job.id) }) {
+                                        Text("Raw Log")
+                                    }
                                     if (job.htmlUrl.isNotBlank()) {
                                         IconButton(
                                             onClick = { onOpenUrl(job.htmlUrl) },

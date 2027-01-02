@@ -29,11 +29,11 @@ fun GitHubHubController.commitPrSuggestionAction(
                 replacement = replacement,
                 commitMessage = "Apply suggestion from PR #$prNumber to $path",
             )
-            onMessage("Committed suggestion to $path on $branch")
+            onSnackbar("Committed suggestion to $path on $branch")
             _state.value.selectedPrDetail?.pr?.let { openPullRequestDetail(it) }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Commit suggestion failed: ${e.message}")
+            onSnackbar("Commit suggestion failed: ${e.message}")
         }
     }
 }
@@ -55,12 +55,12 @@ fun GitHubHubController.cherryPickOrRevertCommitAction(
                 isRevert = isRevert,
             )
             val verb = if (isRevert) "Reverted" else "Cherry-picked"
-            onMessage("$verb ${commitSha.take(7)} onto ${targetBranch.trim()} (${newSha.take(7)})")
-            refreshBranchesAndCommits()
+            onSnackbar("$verb ${commitSha.take(7)} onto ${targetBranch.trim()} (${newSha.take(7)})")
+            onRefreshBranchesAndTree()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             val verb = if (isRevert) "Revert" else "Cherry-pick"
-            onMessage("$verb failed: ${e.message}")
+            onSnackbar("$verb failed: ${e.message}")
         }
     }
 }

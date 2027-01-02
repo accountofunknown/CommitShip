@@ -40,6 +40,8 @@ import io.commitship.app.ui.theme.MonoCodeStyle
 import io.commitship.core.github.BlameRangeItem
 import io.commitship.core.github.CommitListItem
 import io.commitship.core.github.ProjectV2Item
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -178,6 +180,8 @@ internal fun ProjectsV2Sheet(
         )
     }
 }
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 internal fun FileHistoryBlameSheet(
     initialPath: String,
     commits: List<CommitListItem>,

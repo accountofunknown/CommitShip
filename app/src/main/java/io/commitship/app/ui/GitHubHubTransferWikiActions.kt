@@ -9,6 +9,7 @@ import io.commitship.core.github.summarizeZipEntries
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import io.commitship.core.github.extractStepSummaryFromLog
 
 // --- Actions Secrets (SealedBox), Wiki (Git Smart HTTP), Release Asset Upload, Artifact ZIP & Raw Job Logs ---
 
@@ -31,11 +32,11 @@ fun GitHubHubController.putActionsSecretAction(name: String, plainValue: String)
     scope.launch {
         try {
             extApi.putActionsSecret(repo.owner.login, repo.name, name.trim(), plainValue)
-            onMessage("Encrypted & saved secret ${name.trim().uppercase()}")
+            onSnackbar("Encrypted & saved secret ${name.trim().uppercase()}")
             refreshActionsSecrets()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Save secret failed: ${e.message}")
+            onSnackbar("Save secret failed: ${e.message}")
         }
     }
 }
@@ -45,11 +46,11 @@ fun GitHubHubController.deleteActionsSecretAction(name: String) {
     scope.launch {
         try {
             extApi.deleteActionsSecret(repo.owner.login, repo.name, name)
-            onMessage("Deleted secret $name")
+            onSnackbar("Deleted secret $name")
             refreshActionsSecrets()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Delete secret failed: ${e.message}")
+            onSnackbar("Delete secret failed: ${e.message}")
         }
     }
 }
@@ -91,12 +92,12 @@ fun GitHubHubController.saveRepoWikiPage(
                 authorName = authorName.ifBlank { repo.owner.login },
                 authorEmail = authorEmail.ifBlank { "${repo.owner.login}@users.noreply.github.com" },
             )
-            onMessage("Wiki page saved & pushed")
+            onSnackbar("Wiki page saved & pushed")
             loadRepoWiki(tokenProvider)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             _state.update { it.copy(wikiLoading = false, wikiError = e.message) }
-            onMessage("Wiki push failed: ${e.message}")
+            onSnackbar("Wiki push failed: ${e.message}")
         }
     }
 }
@@ -119,11 +120,11 @@ fun GitHubHubController.uploadReleaseAssetAction(
                 contentType = contentType,
                 bytes = bytes,
             )
-            onMessage("Uploaded release asset $fileName")
-            refreshReleases()
+            onSnackbar("Uploaded release asset $fileName")
+            onRefreshReleasesAndCi()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Asset upload failed: ${e.message}")
+            onSnackbar("Asset upload failed: ${e.message}")
         }
     }
 }
@@ -149,10 +150,10 @@ fun GitHubHubController.inspectArtifactZipAction(tokenProvider: () -> String?, a
             val bytes = GitHubTransferClient(tokenProvider).downloadArtifactZip(repo.owner.login, repo.name, artifactId)
             val entries = summarizeZipEntries(bytes)
             _state.update { it.copy(lastArtifactSummary = "$artifactName (${bytes.size / 1024} KB): " + entries.joinToString(", ") { e -> "${e.name} (${e.sizeBytes / 1024} KB)" }) }
-            onMessage("Downloaded & inspected $artifactName (${entries.size} file(s))")
+            onSnackbar("Downloaded & inspected $artifactName (${entries.size} file(s))")
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Artifact download failed: ${e.message}")
+            onSnackbar("Artifact download failed: ${e.message}")
         }
     }
 }

@@ -283,12 +283,12 @@ class CommitShipViewModel(application: Application) : AndroidViewModel(applicati
                     it.copy(
                         activeHost = displayHost,
                         savedAccountHosts = hosts,
-                        statusBanner = "Active host set to $displayHost (HTTPS only)",
+                        snackbarMessage = "Active host set to $displayHost (HTTPS only)",
                     )
                 }
             }.onFailure { err ->
                 _uiState.update {
-                    it.copy(errorBanner = err.message ?: "Invalid HTTPS GHES host")
+                    it.copy(snackbarMessage = err.message ?: "Invalid HTTPS GHES host")
                 }
             }
         }

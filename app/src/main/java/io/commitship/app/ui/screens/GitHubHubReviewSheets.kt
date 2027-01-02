@@ -445,9 +445,10 @@ internal fun MilestonesManagerSheet(
                                 )
                             }
                         }
-                        if (!ms.description.isNullOrBlank()) {
+                        val msDesc = ms.description
+                        if (!msDesc.isNullOrBlank()) {
                             Text(
-                                text = ms.description,
+                                text = msDesc,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2,
@@ -633,9 +634,10 @@ internal fun LabelsManagerSheet(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (!lbl.description.isNullOrBlank()) {
+                            val lblDesc = lbl.description
+                            if (!lblDesc.isNullOrBlank()) {
                                 Text(
-                                    text = lbl.description,
+                                    text = lblDesc,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2,

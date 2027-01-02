@@ -930,6 +930,40 @@ internal fun RepoInsightsSecuritySheet(
             item(key = "insights_spacer") { Spacer(Modifier.height(20.dp)) }
         }
     }
+
+    bumpAlertNumber?.let { alertNum ->
+        AlertDialog(
+            onDismissRequest = { bumpAlertNumber = null },
+            title = { Text("Create Bump PR (Alert #$alertNum)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = bumpPkg,
+                        onValueChange = { bumpPkg = it },
+                        label = { Text("Package (e.g. com.squareup.okhttp3:okhttp)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = bumpVer,
+                        onValueChange = { bumpVer = it },
+                        label = { Text("Patched version (e.g. 4.12.0)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (bumpPkg.isNotBlank() && bumpVer.isNotBlank()) {
+                        onCreateBumpPr(alertNum, bumpPkg.trim(), bumpVer.trim())
+                        bumpAlertNumber = null
+                    }
+                }) { Text("Create Bump PR") }
+            },
+            dismissButton = { TextButton(onClick = { bumpAlertNumber = null }) { Text("Cancel") } },
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1022,9 +1056,10 @@ internal fun GistsManagerSheet(
                             }
                             detail.files.values.forEach { file ->
                                 Text(file.filename, style = MonoCodeStyle, color = MaterialTheme.colorScheme.primary)
-                                if (!file.content.isNullOrBlank()) {
+                                val fileContent = file.content
+                                if (!fileContent.isNullOrBlank()) {
                                     Text(
-                                        text = file.content.take(3000),
+                                        text = fileContent.take(3000),
                                         style = MonoCodeStyle,
                                     )
                                 }
@@ -1064,9 +1099,10 @@ internal fun GistsManagerSheet(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (!g.description.isNullOrBlank()) {
+                            val gistDesc = g.description
+                            if (!gistDesc.isNullOrBlank()) {
                                 Text(
-                                    text = g.description,
+                                    text = gistDesc,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2,
@@ -1215,37 +1251,4 @@ internal fun GistsManagerSheet(
         )
     }
 
-    bumpAlertNumber?.let { alertNum ->
-        AlertDialog(
-            onDismissRequest = { bumpAlertNumber = null },
-            title = { Text("Create Bump PR (Alert #$alertNum)") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = bumpPkg,
-                        onValueChange = { bumpPkg = it },
-                        label = { Text("Package (e.g. com.squareup.okhttp3:okhttp)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = bumpVer,
-                        onValueChange = { bumpVer = it },
-                        label = { Text("Patched version (e.g. 4.12.0)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (bumpPkg.isNotBlank() && bumpVer.isNotBlank()) {
-                        onCreateBumpPr(alertNum, bumpPkg.trim(), bumpVer.trim())
-                        bumpAlertNumber = null
-                    }
-                }) { Text("Create Bump PR") }
-            },
-            dismissButton = { TextButton(onClick = { bumpAlertNumber = null }) { Text("Cancel") } },
-        )
-    }
 }

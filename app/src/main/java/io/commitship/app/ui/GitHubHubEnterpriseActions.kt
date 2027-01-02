@@ -30,10 +30,10 @@ fun GitHubHubController.loadStarListsAction() {
         try {
             val lists = extApi.listStarLists()
             _state.update { it.copy(starLists = lists) }
-            onMessage("Loaded ${lists.size} Star List(s)")
+            onSnackbar("Loaded ${lists.size} Star List(s)")
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Star Lists unavailable: ${e.message}")
+            onSnackbar("Star Lists unavailable: ${e.message}")
         }
     }
 }
@@ -57,10 +57,10 @@ fun GitHubHubController.enqueuePrMergeQueueAction(prNumber: Int) {
         try {
             val info = extApi.enqueuePrInMergeQueue(repo.owner.login, repo.name, prNumber)
             _state.update { it.copy(prMergeQueue = info) }
-            onMessage("PR #$prNumber enqueued in merge queue${info.position?.let { " (#$it)" }.orEmpty()}")
+            onSnackbar("PR #$prNumber enqueued in merge queue${info.position?.let { " (#$it)" }.orEmpty()}")
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Merge queue enqueue failed: ${e.message}")
+            onSnackbar("Merge queue enqueue failed: ${e.message}")
         }
     }
 }
@@ -72,10 +72,10 @@ fun GitHubHubController.loadEnvironmentSecretsAction(environmentName: String) {
         try {
             val secrets = extApi.listEnvironmentSecrets(repo.owner.login, repo.name, environmentName)
             _state.update { it.copy(actionsSecrets = secrets) }
-            onMessage("Loaded ${secrets.size} secret(s) for env '$environmentName'")
+            onSnackbar("Loaded ${secrets.size} secret(s) for env '$environmentName'")
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Failed to load env secrets: ${e.message}")
+            onSnackbar("Failed to load env secrets: ${e.message}")
         }
     }
 }
@@ -90,11 +90,11 @@ fun GitHubHubController.upsertEnvironmentSecretAction(
     scope.launch {
         try {
             extApi.upsertEnvironmentSecret(repo.owner.login, repo.name, environmentName, name, value)
-            onMessage("Saved encrypted env secret ${name.trim().uppercase()} ($environmentName)")
+            onSnackbar("Saved encrypted env secret ${name.trim().uppercase()} ($environmentName)")
             loadEnvironmentSecretsAction(environmentName)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Failed to save env secret: ${e.message}")
+            onSnackbar("Failed to save env secret: ${e.message}")
         }
     }
 }
@@ -105,11 +105,11 @@ fun GitHubHubController.deleteEnvironmentSecretAction(environmentName: String, n
     scope.launch {
         try {
             extApi.deleteEnvironmentSecret(repo.owner.login, repo.name, environmentName, name)
-            onMessage("Deleted env secret $name ($environmentName)")
+            onSnackbar("Deleted env secret $name ($environmentName)")
             loadEnvironmentSecretsAction(environmentName)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Failed to delete env secret: ${e.message}")
+            onSnackbar("Failed to delete env secret: ${e.message}")
         }
     }
 }
@@ -121,10 +121,10 @@ fun GitHubHubController.loadOrgSecretsAction(org: String) {
         try {
             val secrets = extApi.listOrgSecrets(targetOrg)
             _state.update { it.copy(actionsSecrets = secrets) }
-            onMessage("Loaded ${secrets.size} org secret(s) for $targetOrg")
+            onSnackbar("Loaded ${secrets.size} org secret(s) for $targetOrg")
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Failed to load org secrets: ${e.message}")
+            onSnackbar("Failed to load org secrets: ${e.message}")
         }
     }
 }
@@ -135,11 +135,11 @@ fun GitHubHubController.upsertOrgSecretAction(org: String, name: String, value: 
     scope.launch {
         try {
             extApi.upsertOrgSecret(targetOrg, name, value)
-            onMessage("Saved encrypted org secret ${name.trim().uppercase()} ($targetOrg)")
+            onSnackbar("Saved encrypted org secret ${name.trim().uppercase()} ($targetOrg)")
             loadOrgSecretsAction(targetOrg)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Failed to save org secret: ${e.message}")
+            onSnackbar("Failed to save org secret: ${e.message}")
         }
     }
 }
@@ -150,11 +150,11 @@ fun GitHubHubController.deleteOrgSecretAction(org: String, name: String) {
     scope.launch {
         try {
             extApi.deleteOrgSecret(targetOrg, name)
-            onMessage("Deleted org secret $name ($targetOrg)")
+            onSnackbar("Deleted org secret $name ($targetOrg)")
             loadOrgSecretsAction(targetOrg)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Failed to delete org secret: ${e.message}")
+            onSnackbar("Failed to delete org secret: ${e.message}")
         }
     }
 }
@@ -166,13 +166,13 @@ fun GitHubHubController.checkReleaseAttestationsAction(subjectDigest: String) {
         try {
             val attestations = extApi.listReleaseAttestations(repo.owner.login, repo.name, subjectDigest)
             _state.update { it.copy(releaseAttestations = attestations) }
-            onMessage(
+            onSnackbar(
                 if (attestations.isEmpty()) "No Sigstore attestations found for digest"
                 else "Verified ${attestations.size} release attestation(s)",
             )
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Attestation lookup failed: ${e.message}")
+            onSnackbar("Attestation lookup failed: ${e.message}")
         }
     }
 }
@@ -194,11 +194,11 @@ fun GitHubHubController.createDependabotBumpPrAction(
                 patchedVersion = patchedVersion,
                 baseBranch = base,
             )
-            onMessage("Opened Dependabot bump PR #${pr.number} for $packageName → $patchedVersion")
+            onSnackbar("Opened Dependabot bump PR #${pr.number} for $packageName → $patchedVersion")
             refreshPullRequests()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Create Bump PR failed: ${e.message}")
+            onSnackbar("Create Bump PR failed: ${e.message}")
         }
     }
 }
@@ -210,10 +210,10 @@ fun GitHubHubController.exportCommitPatchOrDiffAction(sha: String, asDiff: Boole
             val text = extApi.fetchCommitPatchOrDiff(repo.owner.login, repo.name, sha, asDiff)
             val ext = if (asDiff) ".diff" else ".patch"
             _state.update { it.copy(exportedPatchPreview = text.take(16_000)) }
-            onMessage("Fetched ${sha.take(7)}$ext (${text.length} chars)")
+            onSnackbar("Fetched ${sha.take(7)}$ext (${text.length} chars)")
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Export failed: ${e.message}")
+            onSnackbar("Export failed: ${e.message}")
         }
     }
 }
@@ -225,10 +225,10 @@ fun GitHubHubController.exportPrPatchOrDiffAction(prNumber: Int, asDiff: Boolean
             val text = extApi.fetchPrPatchOrDiff(repo.owner.login, repo.name, prNumber, asDiff)
             val ext = if (asDiff) ".diff" else ".patch"
             _state.update { it.copy(exportedPatchPreview = text.take(16_000)) }
-            onMessage("Fetched PR #$prNumber$ext (${text.length} chars)")
+            onSnackbar("Fetched PR #$prNumber$ext (${text.length} chars)")
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Export failed: ${e.message}")
+            onSnackbar("Export failed: ${e.message}")
         }
     }
 }
@@ -247,10 +247,10 @@ fun GitHubHubController.exportBranchArchiveAction(context: Context, ref: String,
             }
             val sizeKb = (bytes.size / 1024).coerceAtLeast(1)
             _state.update { it.copy(exportedArchiveNote = "Saved ${file.name} (${sizeKb} KB) in app exports") }
-            onMessage("Downloaded ${file.name} (${sizeKb} KB)")
+            onSnackbar("Downloaded ${file.name} (${sizeKb} KB)")
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Archive download failed: ${e.message}")
+            onSnackbar("Archive download failed: ${e.message}")
         }
     }
 }
@@ -260,10 +260,10 @@ fun GitHubHubController.deleteCurrentRepoAction() {
     scope.launch {
         try {
             extApi.deleteRepository(repo.owner.login, repo.name)
-            onMessage("Deleted repository ${repo.fullName}")
+            onSnackbar("Deleted repository ${repo.fullName}")
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            onMessage("Delete repo failed: ${e.message}")
+            onSnackbar("Delete repo failed: ${e.message}")
         }
     }
 }

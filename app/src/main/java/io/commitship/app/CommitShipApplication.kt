@@ -1,28 +1,37 @@
 package io.commitship.app
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Process
 import android.util.Log
+import androidx.work.Configuration
 import java.io.File
 
 /**
- * Installs a lightweight uncaught-exception handler before any Activity starts so
- * launch-time crashes surface an actionable, copyable stack trace instead of silently closing.
+ * Installs a lightweight uncaught-exception handler in [attachBaseContext] (before any
+ * ContentProvider or Activity executes) and provides on-demand WorkManager configuration.
  */
-class CommitShipApplication : Application() {
+class CommitShipApplication : Application(), Configuration.Provider {
 
-    override fun onCreate() {
-        super.onCreate()
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder().build()
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        installCrashHandler(base)
+    }
+
+    private fun installCrashHandler(baseContext: Context) {
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             val report = buildCrashReport(thread, throwable)
             runCatching {
-                File(filesDir, CRASH_LOG_FILE).writeText(report)
+                File(baseContext.filesDir, CRASH_LOG_FILE).writeText(report)
             }
             val launched = runCatching {
-                val intent = Intent(this, CrashReportActivity::class.java).apply {
+                val intent = Intent(baseContext, CrashReportActivity::class.java).apply {
                     addFlags(
                         Intent.FLAG_ACTIVITY_NEW_TASK or
                             Intent.FLAG_ACTIVITY_CLEAR_TASK or
@@ -30,7 +39,8 @@ class CommitShipApplication : Application() {
                     )
                     putExtra(CrashReportActivity.EXTRA_STACK_TRACE, report)
                 }
-                startActivity(intent)
+                baseContext.startActivity(intent)
+                runCatching { Thread.sleep(250L) }
                 true
             }.getOrDefault(false)
 

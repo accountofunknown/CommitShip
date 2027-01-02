@@ -53,21 +53,23 @@ object CommitShipNotificationChannels {
             .putBoolean(KEY_POLL_ENABLED, enabled)
             .apply()
 
-        val wm = WorkManager.getInstance(context.applicationContext)
-        if (enabled) {
-            val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
-                .build()
-            val req = PeriodicWorkRequestBuilder<CommitShipPollWorker>(15, TimeUnit.MINUTES)
-                .setConstraints(constraints)
-                .build()
-            wm.enqueueUniquePeriodicWork(
-                CommitShipPollWorker.UNIQUE_WORK_NAME,
-                ExistingPeriodicWorkPolicy.UPDATE,
-                req,
-            )
-        } else {
-            wm.cancelUniqueWork(CommitShipPollWorker.UNIQUE_WORK_NAME)
+        runCatching {
+            val wm = WorkManager.getInstance(context.applicationContext)
+            if (enabled) {
+                val constraints = Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build()
+                val req = PeriodicWorkRequestBuilder<CommitShipPollWorker>(15, TimeUnit.MINUTES)
+                    .setConstraints(constraints)
+                    .build()
+                wm.enqueueUniquePeriodicWork(
+                    CommitShipPollWorker.UNIQUE_WORK_NAME,
+                    ExistingPeriodicWorkPolicy.UPDATE,
+                    req,
+                )
+            } else {
+                wm.cancelUniqueWork(CommitShipPollWorker.UNIQUE_WORK_NAME)
+            }
         }
     }
 }

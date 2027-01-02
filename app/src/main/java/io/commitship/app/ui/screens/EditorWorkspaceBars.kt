@@ -249,7 +249,7 @@ internal fun EditorFindReplaceBar(
 internal fun EditorStatusBar(
     textFieldValue: TextFieldValue,
     sessionPath: String,
-    remoteTree: List<io.commitship.core.github.GitTreeEntry>,
+    remoteTree: List<io.commitship.core.git.RemoteTreeEntry>,
 ) {
     val cursorPos = textFieldValue.selection.start.coerceIn(0, textFieldValue.text.length)
     val (cursorLine, cursorCol) = remember(textFieldValue.text, cursorPos) {

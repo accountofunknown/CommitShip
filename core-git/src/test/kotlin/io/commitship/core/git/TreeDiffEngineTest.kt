@@ -121,4 +121,32 @@ class TreeDiffEngineTest {
         assertEquals("obsolete.txt", result.items.single().path)
         assertEquals(ChangeType.DELETED, result.items.single().changeType)
     }
+
+    @Test
+    fun `replacing a remote symlink with regular file content uses regular mode while keeping unchanged symlinks`() {
+        val local = mapOf(
+            "docs/LINK.md" to staged("docs/LINK.md", "# Real README\nFull dereferenced content\n"),
+            "scripts/run.sh" to staged("scripts/run.sh", "#!/bin/sh\necho hi\n"),
+            "docs/UNTOUCHED_LINK" to staged("docs/UNTOUCHED_LINK", "../LICENSE"),
+        )
+        val remoteEntries = listOf(
+            remote("docs/LINK.md", "../README.md", mode = "120000"),
+            remote("scripts/run.sh", "../bin/run.sh", mode = "120000"),
+            remote("docs/UNTOUCHED_LINK", "../LICENSE", mode = "120000"),
+        )
+
+        val diff = TreeDiffEngine.computeDiff(localFiles = local, remoteEntries = remoteEntries)
+
+        val linkItem = diff.items.first { it.path == "docs/LINK.md" }
+        assertEquals(ChangeType.MODIFIED, linkItem.changeType)
+        assertEquals(FileDiffItem.MODE_FILE, linkItem.targetMode)
+
+        val scriptItem = diff.items.first { it.path == "scripts/run.sh" }
+        assertEquals(ChangeType.MODIFIED, scriptItem.changeType)
+        assertEquals(FileDiffItem.MODE_EXECUTABLE, scriptItem.targetMode)
+
+        val untouchedItem = diff.items.first { it.path == "docs/UNTOUCHED_LINK" }
+        assertEquals(ChangeType.UNCHANGED, untouchedItem.changeType)
+        assertEquals("120000", untouchedItem.targetMode)
+    }
 }

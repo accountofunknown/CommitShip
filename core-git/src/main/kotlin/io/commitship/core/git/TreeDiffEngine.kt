@@ -98,7 +98,7 @@ object TreeDiffEngine {
                 ZipArchiveImporter.matchesExecutableRule(path, options.executableRules)
             val preserveRemoteExecutable = remote?.mode == FileDiffItem.MODE_EXECUTABLE
             val targetMode = when {
-                remote?.mode == "120000" -> "120000"
+                remote?.mode == "120000" && remote.sha == local.blobSha -> "120000"
                 ruleExecutable || preserveRemoteExecutable -> FileDiffItem.MODE_EXECUTABLE
                 else -> FileDiffItem.MODE_FILE
             }

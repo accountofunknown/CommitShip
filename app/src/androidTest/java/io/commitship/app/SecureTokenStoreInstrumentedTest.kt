@@ -44,12 +44,13 @@ class SecureTokenStoreInstrumentedTest {
         val freshStore = SecureTokenStore(context)
         assertEquals(secretPat, freshStore.getToken())
 
-        // Verify raw SharedPreferences never stores the plaintext PAT
-        val rawPrefs = context.getSharedPreferences("commitship_secure_prefs", Context.MODE_PRIVATE)
-        val storedBlob = rawPrefs.getString("pat_aes_gcm_v1", null)
+        // Verify raw SharedPreferences stores the encrypted IV:ciphertext blob and never plaintext
+        val rawPrefs = context.getSharedPreferences("commitship_secure_vault", Context.MODE_PRIVATE)
+        val storedBlob = rawPrefs.getString("encrypted_pat", null)
         assertNotNull(storedBlob)
         assertFalse(storedBlob!!.contains(secretPat))
         assertTrue(storedBlob.contains(":"))
+        assertTrue(rawPrefs.all.values.none { it.toString().contains(secretPat) })
     }
 
     @Test

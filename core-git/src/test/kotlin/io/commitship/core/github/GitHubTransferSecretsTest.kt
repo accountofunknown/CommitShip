@@ -59,6 +59,38 @@ class GitHubTransferSecretsTest {
     }
 
     @Test
+    fun sealedBoxCrypto_matchesRealLibsodiumCryptoBoxSealVectors() {
+        // Generated and verified directly with C libsodium (libsodium.so.23)
+        // crypto_box_seed_keypair + crypto_box_seal + crypto_box_seal_open.
+        val recipientSk = hex("3d94eea49c580aef816935762be049559d6d1440dede12e6a125f1841fff8e6f")
+        val recipientPk = hex("4701d08488451f545a409fb58ae3e58581ca40ac3f7f114698cd71deac73ca01")
+        val plaintext = "commitship-github-actions-secret-v3.8.0".toByteArray(Charsets.UTF_8)
+
+        // 1. Public key derivation matches libsodium
+        assertArrayEquals(recipientPk, SealedBoxCrypto.x25519PublicKey(recipientSk))
+
+        // 2. Decrypt genuine libsodium crypto_box_seal output
+        val libsodiumSealed = hex(
+            "54891e1e75f3298291c74552d4a354b473aaead4ac13a41413cef66a59bce971" +
+                "c5cb581620ea304ab78793a8c61a90baef2f364da25a11f35852d494198cf0e5" +
+                "e4ad59dff0020d955c0c7cf68649671a384bfd768fde81",
+        )
+        assertArrayEquals(plaintext, SealedBoxCrypto.sealOpen(libsodiumSealed, recipientPk, recipientSk))
+
+        // 3. Encrypt with deterministic ephemeral key and match libsodium-verified ciphertext byte-for-byte
+        val deterministicEphemeralSk = hex("887af58a36202e05c4c1cfec5bf6c61fad66bca851536004074b31f1b56e4ac9")
+        val expectedDeterministicSealed = hex(
+            "5730800ab340fcb18ce5111eda9d705f91388b41e4544cbd103ba5942db2233e" +
+                "befc0b7a9a99cadd273e6ae7d156f4592773c403845588a5eeb7b095fc7495ae" +
+                "9e7c2d7badd58928a84fb9e7ec7e4ea76ba5ef827613fc",
+        )
+        assertArrayEquals(
+            expectedDeterministicSealed,
+            SealedBoxCrypto.seal(plaintext, recipientPk, ephemeralSecretKey = deterministicEphemeralSk),
+        )
+    }
+
+    @Test
     fun sealedBoxCrypto_rejectsTamperedCiphertextAndHandlesEdgeLengths() {
         val rng = SecureRandom()
         val recipientSk = ByteArray(32).also { rng.nextBytes(it) }

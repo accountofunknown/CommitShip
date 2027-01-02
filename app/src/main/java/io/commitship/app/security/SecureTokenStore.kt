@@ -2,11 +2,13 @@ package io.commitship.app.security
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import io.commitship.core.github.GitHubApiClient
 import androidx.core.content.edit
 import java.security.KeyStore
+import java.security.UnrecoverableKeyException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -181,11 +183,28 @@ class SecureTokenStore(context: Context) {
             Cipher.getInstance(TRANSFORMATION).apply {
                 init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
             }
-        } catch (_: Exception) {
-            // Recover cleanly if an existing Keystore entry was invalidated by OS/lock-screen changes.
+        } catch (e: Exception) {
+            // Only regenerate the Keystore key on permanent key invalidation; never wipe saved
+            // accounts on transient Keystore/binder/provider errors.
+            if (!isPermanentKeyInvalidation(e)) throw e
+            clearEncryptedBlobsOnly()
             deleteSecretKeyQuietly()
             Cipher.getInstance(TRANSFORMATION).apply {
                 init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+            }
+        }
+    }
+
+    private fun clearEncryptedBlobsOnly() {
+        cachedToken = null
+        val savedAccounts = prefs.getStringSet(KEY_ACCOUNT_LOGINS, emptySet()).orEmpty()
+        prefs.edit {
+            remove(KEY_PAT_BLOB)
+            remove(KEY_ACTIVE_ACCOUNT)
+            remove(KEY_ACCOUNT_LOGINS)
+            savedAccounts.forEach { accountId ->
+                remove("$KEY_ACCOUNT_PREFIX${accountId.lowercase()}")
+                remove("$KEY_ACCOUNT_HOST_PREFIX${accountId.lowercase()}")
             }
         }
     }
@@ -253,6 +272,19 @@ class SecureTokenStore(context: Context) {
 
         internal fun fallbackHostForAccountId(accountId: String): String =
             accountId.substringAfter('@', "github.com").ifBlank { "github.com" }
+
+        internal fun isPermanentKeyInvalidation(error: Throwable): Boolean {
+            var current: Throwable? = error
+            var depth = 0
+            while (current != null && depth < 4) {
+                if (current is KeyPermanentlyInvalidatedException || current is UnrecoverableKeyException) {
+                    return true
+                }
+                current = current.cause
+                depth++
+            }
+            return false
+        }
 
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "commitship_pat_aes256_gcm_v1"

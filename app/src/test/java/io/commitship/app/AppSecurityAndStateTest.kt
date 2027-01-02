@@ -16,6 +16,8 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.security.ProviderException
+import java.security.UnrecoverableKeyException
 
 class AppSecurityAndStateTest {
 
@@ -43,6 +45,23 @@ class AppSecurityAndStateTest {
     fun `SecureTokenStore fallbackHostForAccountId extracts host for cloud and GHES accounts`() {
         assertEquals("github.com", SecureTokenStore.fallbackHostForAccountId("alice"))
         assertEquals("git.corp.dev", SecureTokenStore.fallbackHostForAccountId("alice@git.corp.dev"))
+    }
+
+    @Test
+    fun `SecureTokenStore treats only permanent key invalidation as recoverable via key reset`() {
+        assertTrue(SecureTokenStore.isPermanentKeyInvalidation(UnrecoverableKeyException("key invalidated")))
+        assertTrue(
+            SecureTokenStore.isPermanentKeyInvalidation(
+                RuntimeException("wrapped", UnrecoverableKeyException("key invalidated")),
+            ),
+        )
+    }
+
+    @Test
+    fun `SecureTokenStore never deletes Keystore key on transient provider or runtime errors`() {
+        assertFalse(SecureTokenStore.isPermanentKeyInvalidation(ProviderException("Keystore binder busy")))
+        assertFalse(SecureTokenStore.isPermanentKeyInvalidation(IllegalStateException("temporary failure")))
+        assertFalse(SecureTokenStore.isPermanentKeyInvalidation(RuntimeException("generic error")))
     }
 
     @Test

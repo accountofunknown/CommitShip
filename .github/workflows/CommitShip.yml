@@ -102,9 +102,15 @@ jobs:
             exit 1
           fi
           # Verify critical entry-point classes survived R8 minification
-          DEX_CLASSES=$("$BUILD_TOOLS/dexdump" -f "$APK" | grep "Class descriptor")
-          for cls in             "Lio/commitship/app/CommitShipApplication;"             "Lio/commitship/app/MainActivity;"             "Lio/commitship/app/CrashReportActivity;"             "Lio/commitship/app/os/CommitShipPollWorker;"             "Lio/commitship/app/widget/CommitShipAppWidgetProvider;"             "Lio/commitship/app/widget/CommitShipContributionWidgetProvider;"; do
-            echo "$DEX_CLASSES" | grep -q "$cls" || { echo "::error::Missing R8-kept class $cls in Release APK"; exit 1; }
+          "$BUILD_TOOLS/dexdump" -f "$APK" | grep "Class descriptor" > "$RUNNER_TEMP/dex_classes.txt"
+          for cls in \
+            "Lio/commitship/app/CommitShipApplication;" \
+            "Lio/commitship/app/MainActivity;" \
+            "Lio/commitship/app/CrashReportActivity;" \
+            "Lio/commitship/app/os/CommitShipPollWorker;" \
+            "Lio/commitship/app/widget/CommitShipAppWidgetProvider;" \
+            "Lio/commitship/app/widget/CommitShipContributionWidgetProvider;"; do
+            grep -Fq "$cls" "$RUNNER_TEMP/dex_classes.txt" || { echo "::error::Missing R8-kept class $cls in Release APK"; exit 1; }
           done
           if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
             "$BUILD_TOOLS/apksigner" verify --print-certs "$APK"
@@ -218,25 +224,40 @@ jobs:
 
       - name: Boot Android emulator and run connectedDebugAndroidTest
         run: |
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          "$ADB" start-server
           "$ANDROID_HOME/emulator/emulator" -avd commitship_api34 -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none > "$RUNNER_TEMP/emulator.log" 2>&1 &
           EMU_PID=$!
-          adb wait-for-device
-          for i in $(seq 1 90); do
-            BOOT=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+          "$ADB" wait-for-device
+          BOOT=""
+          for i in $(seq 1 120); do
+            BOOT=$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
             if [ "$BOOT" = "1" ]; then
               break
             fi
+            if ! kill -0 "$EMU_PID" 2>/dev/null; then
+              echo "::error::Android emulator exited before completing boot."
+              tail -n 80 "$RUNNER_TEMP/emulator.log" || true
+              exit 1
+            fi
             sleep 2
           done
-          adb shell settings put global window_animation_scale 0 || true
-          adb shell settings put global transition_animation_scale 0 || true
-          adb shell settings put global animator_duration_scale 0 || true
+          if [ "$BOOT" != "1" ]; then
+            echo "::error::Timed out waiting for Android emulator boot."
+            tail -n 80 "$RUNNER_TEMP/emulator.log" || true
+            exit 1
+          fi
+          "$ADB" shell settings put global window_animation_scale 0 || true
+          "$ADB" shell settings put global transition_animation_scale 0 || true
+          "$ADB" shell settings put global animator_duration_scale 0 || true
           gradle :app:connectedDebugAndroidTest --no-daemon
           kill "$EMU_PID" || true
 
       - name: Stop emulator
         if: always()
-        run: adb emu kill || true
+        run: |
+          "$ANDROID_HOME/platform-tools/adb" emu kill || true
 
       - name: Upload instrumented test reports
         if: always()
@@ -244,3 +265,4 @@ jobs:
         with:
           name: android-instrumented-test-reports
           path: app/build/reports/androidTests/connected/
+          if-no-files-found: ignore

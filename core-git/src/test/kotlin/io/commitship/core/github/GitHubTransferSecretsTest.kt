@@ -3,8 +3,12 @@ package io.commitship.core.github
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.zip.ZipEntry
@@ -34,6 +38,110 @@ class GitHubTransferSecretsTest {
         val u = hex("e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c")
         val expected = hex("c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552")
         assertArrayEquals(expected, SealedBoxCrypto.x25519(scalar, u))
+    }
+
+    @Test
+    fun sealedBoxCrypto_x25519MatchesSecondRfc7748TestVector() {
+        // RFC 7748 Section 6.1 test vector 2
+        val scalar = hex("4b66e9d4d1b4673c5ad22691957d6af5c11b6421e0ea01d42ca4169e7918ba0d")
+        val u = hex("e5210f12786811d3f4b7959d0538ae2c31dbe7106fc03c3efc4cd549c715a493")
+        val expected = hex("95cbde9476e8907d7aade45cb4b873f88b595a68799fa152e6f8f7647aac7957")
+        assertArrayEquals(expected, SealedBoxCrypto.x25519(scalar, u))
+    }
+
+    @Test
+    fun sealedBoxCrypto_poly1305MatchesRfc8439TestVector() {
+        // RFC 8439 Section 2.5.2 Poly1305 test vector
+        val key = hex("85d6be7857556d337f4452fe42d506a80103808afb0db2fd4abff6af4149f51b")
+        val msg = "Cryptographic Forum Research Group".toByteArray(Charsets.US_ASCII)
+        val expectedTag = hex("a8061dc1305136c6c22b8baf0c0127a9")
+        assertArrayEquals(expectedTag, SealedBoxCrypto.poly1305Mac(msg, key))
+    }
+
+    @Test
+    fun sealedBoxCrypto_rejectsTamperedCiphertextAndHandlesEdgeLengths() {
+        val rng = SecureRandom()
+        val recipientSk = ByteArray(32).also { rng.nextBytes(it) }
+        val recipientPk = SealedBoxCrypto.x25519PublicKey(recipientSk)
+
+        for (len in listOf(0, 1, 15, 16, 17, 64)) {
+            val plaintext = ByteArray(len) { i -> (i * 31 + 7).toByte() }
+            val sealed = SealedBoxCrypto.seal(plaintext, recipientPk)
+            assertEquals(len + 48, sealed.size)
+            assertArrayEquals(plaintext, SealedBoxCrypto.sealOpen(sealed, recipientPk, recipientSk))
+
+            val tampered = sealed.copyOf()
+            tampered[tampered.lastIndex] = (tampered[tampered.lastIndex].toInt() xor 0x01).toByte()
+            try {
+                SealedBoxCrypto.sealOpen(tampered, recipientPk, recipientSk)
+                fail("Expected tampered sealed box (len=$len) to fail Poly1305 authentication")
+            } catch (_: IllegalArgumentException) {
+                // Expected authentication failure
+            }
+        }
+    }
+
+    @Test
+    fun readStreamBounded_readsWithinLimitAndAbortsOversizedStreams() {
+        val small = ByteArray(256) { (it and 0xFF).toByte() }
+        val readOk = readStreamBounded(
+            input = ByteArrayInputStream(small),
+            declaredContentLength = small.size.toLong(),
+            maxBytes = 256,
+            label = "Archive",
+        )
+        assertArrayEquals(small, readOk)
+
+        // Upfront Content-Length rejection must not read from the stream at all
+        var bytesPulledOnHeaderReject = 0
+        val countingHeaderStream = object : InputStream() {
+            override fun read(): Int {
+                bytesPulledOnHeaderReject++
+                return 0
+            }
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                bytesPulledOnHeaderReject += len
+                return len
+            }
+        }
+        try {
+            readStreamBounded(
+                input = countingHeaderStream,
+                declaredContentLength = 1025L,
+                maxBytes = 1024,
+                label = "Archive",
+            )
+            fail("Expected upfront Content-Length rejection")
+        } catch (e: IOException) {
+            assertTrue(e.message.orEmpty().contains("Archive exceeds"))
+            assertEquals(0, bytesPulledOnHeaderReject)
+        }
+
+        // Unknown Content-Length (-1) must abort mid-stream without draining a huge source
+        var totalPulledFromInfinite = 0
+        val infiniteStream = object : InputStream() {
+            override fun read(): Int {
+                totalPulledFromInfinite++
+                return 1
+            }
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                val chunk = minOf(len, 4096)
+                totalPulledFromInfinite += chunk
+                return chunk
+            }
+        }
+        try {
+            readStreamBounded(
+                input = infiniteStream,
+                declaredContentLength = -1L,
+                maxBytes = 10_000,
+                label = "Artifact",
+            )
+            fail("Expected streaming limit IOException")
+        } catch (e: IOException) {
+            assertTrue(e.message.orEmpty().contains("Artifact exceeds"))
+            assertTrue("Stream should stop promptly after exceeding limit (pulled=$totalPulledFromInfinite)", totalPulledFromInfinite <= 16_384)
+        }
     }
 
     @Test

@@ -64,11 +64,7 @@ class SecureTokenStore(context: Context) {
         cachedToken = trimmed
     }
 
-    private fun accountIdFor(login: String, host: String): String {
-        val cleanLogin = login.trim()
-        val cleanHost = host.trim().lowercase().ifBlank { "github.com" }
-        return if (cleanHost == "github.com") cleanLogin else "$cleanLogin@$cleanHost"
-    }
+
 
     fun saveAccountToken(login: String, rawToken: String) = synchronized(lock) {
         val cleanLogin = login.trim()
@@ -98,7 +94,7 @@ class SecureTokenStore(context: Context) {
         val encoded = prefs.getString("$KEY_ACCOUNT_PREFIX${cleanLogin.lowercase()}", null)
             ?: return@synchronized false
         val plain = decryptBlob(encoded) ?: return@synchronized false
-        val fallbackHost = cleanLogin.substringAfter('@', "github.com").ifBlank { "github.com" }
+        val fallbackHost = fallbackHostForAccountId(cleanLogin)
         val acctHost = prefs.getString("$KEY_ACCOUNT_HOST_PREFIX${cleanLogin.lowercase()}", fallbackHost) ?: fallbackHost
         prefs.edit {
             putString(KEY_PAT_BLOB, encoded)
@@ -134,10 +130,7 @@ class SecureTokenStore(context: Context) {
 
     fun saveAccountHost(login: String, host: String) = synchronized(lock) {
         val cleanLogin = login.trim()
-        val normalized = GitHubApiClient.normalizeApiBaseUrl(host)
-        val displayHost = if (normalized == GitHubApiClient.BASE_URL) "github.com" else {
-            normalized.removePrefix("https://").substringBefore('/')
-        }
+        val displayHost = displayHostFromUrl(host)
         prefs.edit {
             putString("$KEY_ACCOUNT_HOST_PREFIX${cleanLogin.lowercase()}", displayHost)
             putString(KEY_ACTIVE_HOST, displayHost)
@@ -145,10 +138,7 @@ class SecureTokenStore(context: Context) {
     }
 
     fun setActiveHost(host: String): String = synchronized(lock) {
-        val normalized = GitHubApiClient.normalizeApiBaseUrl(host)
-        val displayHost = if (normalized == GitHubApiClient.BASE_URL) "github.com" else {
-            normalized.removePrefix("https://").substringBefore('/')
-        }
+        val displayHost = displayHostFromUrl(host)
         prefs.edit {
             putString(KEY_ACTIVE_HOST, displayHost)
         }
@@ -181,7 +171,7 @@ class SecureTokenStore(context: Context) {
 
     fun listAccountHosts(): Map<String, String> = synchronized(lock) {
         listSavedAccounts().associateWith { accountId ->
-            val fallbackHost = accountId.substringAfter('@', "github.com").ifBlank { "github.com" }
+            val fallbackHost = fallbackHostForAccountId(accountId)
             prefs.getString("$KEY_ACCOUNT_HOST_PREFIX${accountId.lowercase()}", fallbackHost) ?: fallbackHost
         }
     }
@@ -246,6 +236,24 @@ class SecureTokenStore(context: Context) {
     }
 
     companion object {
+        internal fun accountIdFor(login: String, host: String): String {
+            val cleanLogin = login.trim()
+            val cleanHost = host.trim().lowercase().ifBlank { "github.com" }
+            return if (cleanHost == "github.com") cleanLogin else "$cleanLogin@$cleanHost"
+        }
+
+        internal fun displayHostFromUrl(host: String): String {
+            val normalized = GitHubApiClient.normalizeApiBaseUrl(host)
+            return if (normalized == GitHubApiClient.BASE_URL) {
+                "github.com"
+            } else {
+                normalized.removePrefix("https://").substringBefore('/')
+            }
+        }
+
+        internal fun fallbackHostForAccountId(accountId: String): String =
+            accountId.substringAfter('@', "github.com").ifBlank { "github.com" }
+
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "commitship_pat_aes256_gcm_v1"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"

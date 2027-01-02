@@ -194,32 +194,34 @@ class GitHubTransferClient(
 
     /**
      * Downloads raw job logs (`GET /repos/{owner}/{repo}/actions/jobs/{jobId}/logs`).
-     * Follows the 302 redirect WITHOUT sending Authorization.
+     * Follows the 302 redirect WITHOUT sending Authorization, streaming up to [maxBytes].
      */
     suspend fun downloadRawJobLogs(
         owner: String,
         repo: String,
         jobId: Long,
         maxChars: Int = 40_000,
+        maxBytes: Int = 10 * 1024 * 1024,
     ): String = withContext(Dispatchers.IO) {
-        val bytes = downloadWithSafeRedirect(jobLogsUrl(owner, repo, jobId))
+        val bytes = downloadWithSafeRedirect(jobLogsUrl(owner, repo, jobId), maxBytes = maxBytes, label = "Job log")
         val text = String(bytes, Charsets.UTF_8)
         if (text.length > maxChars) text.takeLast(maxChars) else text
     }
 
     /**
      * Downloads an Actions artifact ZIP (`GET /repos/{owner}/{repo}/actions/artifacts/{id}/zip`)
-     * without leaking Authorization on cross-origin redirect.
+     * without leaking Authorization on cross-origin redirect, streaming up to [maxBytes].
      */
     suspend fun downloadArtifactZip(
         owner: String,
         repo: String,
         artifactId: Long,
+        maxBytes: Int = 25 * 1024 * 1024,
     ): ByteArray = withContext(Dispatchers.IO) {
-        downloadWithSafeRedirect(artifactZipUrl(owner, repo, artifactId))
+        downloadWithSafeRedirect(artifactZipUrl(owner, repo, artifactId), maxBytes = maxBytes, label = "Artifact")
     }
 
-    private fun downloadWithSafeRedirect(apiUrl: String): ByteArray {
+    private fun downloadWithSafeRedirect(apiUrl: String, maxBytes: Int, label: String): ByteArray {
         val token = tokenProvider()?.trim().orEmpty()
         val firstReq = Request.Builder()
             .url(apiUrl)
@@ -230,9 +232,13 @@ class GitHubTransferClient(
             .build()
         val redirectUrl = authenticatedApiClient.newCall(firstReq).execute().use { resp ->
             if (resp.isRedirect) {
-                resp.header("Location") ?: throw IllegalStateException("Missing redirect Location header")
+                val loc = resp.header("Location") ?: throw IllegalStateException("Missing redirect Location header")
+                if (!loc.startsWith("https://", ignoreCase = true)) {
+                    throw SecurityException("Blocked non-HTTPS download redirect: $loc")
+                }
+                loc
             } else if (resp.isSuccessful) {
-                return resp.body?.bytes() ?: ByteArray(0)
+                return readResponseBodyBounded(resp.body, maxBytes = maxBytes, label = label)
             } else {
                 throw IllegalStateException("Download failed (HTTP ${resp.code})")
             }
@@ -245,9 +251,65 @@ class GitHubTransferClient(
             .build()
         signedDownloadClient.newCall(signedReq).execute().use { resp ->
             if (!resp.isSuccessful) throw IllegalStateException("Signed download failed (HTTP ${resp.code})")
-            return resp.body?.bytes() ?: ByteArray(0)
+            return readResponseBodyBounded(resp.body, maxBytes = maxBytes, label = label)
         }
     }
+}
+
+/**
+ * Streams an OkHttp [okhttp3.ResponseBody] incrementally up to [maxBytes], rejecting oversized
+ * payloads upfront via `Content-Length` or mid-stream before heap exhaustion can occur.
+ */
+internal fun readResponseBodyBounded(
+    body: okhttp3.ResponseBody?,
+    maxBytes: Int,
+    label: String = "Download",
+): ByteArray {
+    if (body == null) return ByteArray(0)
+    return readStreamBounded(
+        input = body.byteStream(),
+        declaredContentLength = body.contentLength(),
+        maxBytes = maxBytes,
+        label = label,
+    )
+}
+
+internal fun readStreamBounded(
+    input: java.io.InputStream,
+    declaredContentLength: Long = -1L,
+    maxBytes: Int,
+    label: String = "Download",
+): ByteArray {
+    require(maxBytes >= 0) { "maxBytes must be non-negative" }
+    val limitLabel = if (maxBytes >= 1024 * 1024) {
+        "${maxBytes / (1024 * 1024)} MB"
+    } else {
+        "$maxBytes bytes"
+    }
+    if (declaredContentLength > maxBytes.toLong()) {
+        input.close()
+        throw java.io.IOException("$label exceeds $limitLabel safety limit")
+    }
+    val initialCap = if (declaredContentLength in 1..maxBytes.toLong()) {
+        declaredContentLength.toInt().coerceAtMost(64 * 1024)
+    } else {
+        8 * 1024
+    }
+    val out = java.io.ByteArrayOutputStream(initialCap)
+    val buffer = ByteArray(8 * 1024)
+    var total = 0
+    input.use { stream ->
+        while (true) {
+            val read = stream.read(buffer)
+            if (read == -1) break
+            if (total + read > maxBytes) {
+                throw java.io.IOException("$label exceeds $limitLabel safety limit")
+            }
+            out.write(buffer, 0, read)
+            total += read
+        }
+    }
+    return out.toByteArray()
 }
 
 /**

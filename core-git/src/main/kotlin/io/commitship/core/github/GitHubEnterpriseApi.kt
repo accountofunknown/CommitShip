@@ -550,19 +550,11 @@ suspend fun GitHubExtendedApi.downloadBranchArchive(
                     if (!second.isSuccessful) {
                         throw IOException("Archive download failed (${second.code})")
                     }
-                    val bytes = second.body?.bytes() ?: ByteArray(0)
-                    if (bytes.size > maxBytes) {
-                        throw IOException("Archive exceeds ${maxBytes / (1024 * 1024)} MB safety limit")
-                    }
-                    bytes
+                    readResponseBodyBounded(second.body, maxBytes = maxBytes, label = "Archive")
                 }
             }
             first.isSuccessful -> {
-                val bytes = first.body?.bytes() ?: ByteArray(0)
-                if (bytes.size > maxBytes) {
-                    throw IOException("Archive exceeds ${maxBytes / (1024 * 1024)} MB safety limit")
-                }
-                bytes
+                readResponseBodyBounded(first.body, maxBytes = maxBytes, label = "Archive")
             }
             else -> throw GitHubApiException(first.code, "Archive download failed (${first.code})")
         }

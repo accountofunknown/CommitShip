@@ -1,24 +1,26 @@
 package io.commitship.core.github
 
-import java.math.BigInteger
 import java.security.SecureRandom
 import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.toByteString
 
 /**
- * Pure-Kotlin implementation of libsodium's `crypto_box_seal` (X25519 + BLAKE2b-192 + XSalsa20-Poly1305)
- * for encrypting GitHub Actions Secrets (`PUT /repos/{owner}/{repo}/actions/secrets/{name}`)
- * with zero native JNI dependencies (100% F-Droid reproducible across all ABIs).
+ * Pure-Kotlin, constant-time implementation of libsodium's `crypto_box_seal`
+ * (X25519 + BLAKE2b-192 + XSalsa20-Poly1305) for encrypting GitHub Actions Secrets
+ * (`PUT /repos/{owner}/{repo}/actions/secrets/{name}`) with zero native JNI dependencies
+ * (100% F-Droid reproducible across all ABIs) and zero `BigInteger` secret math.
  */
 object SealedBoxCrypto {
 
-    private val P = BigInteger.ONE.shiftLeft(255).subtract(BigInteger.valueOf(19))
-    private val A24 = BigInteger.valueOf(121665)
     private val BASE_POINT = ByteArray(32).apply { this[0] = 9 }
     private val SIGMA = "expand 32-byte k".toByteArray(Charsets.US_ASCII)
+    private val GF_121665 = LongArray(16).apply {
+        this[0] = 0xDB41L
+        this[1] = 1L
+    }
 
     /**
-     * Encrypts [plaintext] using libsodium `crypto_box_seal` with the 32-byte X25519 [recipientPublicKey]
+     * Encrypts [plaintext] using libsodium `crypto_box_seal` with the 32-byte X25519 [recipientPublicKeyBase64]
      * and returns Base64(ephemeralPk(32) || poly1305Tag(16) || ciphertext).
      */
     fun sealToBase64(plaintext: ByteArray, recipientPublicKeyBase64: String): String {
@@ -37,6 +39,8 @@ object SealedBoxCrypto {
         val nonce = blake2b(epk + recipientPk, outLen = 24)
         val sharedKey = boxBeforeNm(recipientPk, esk)
         val boxed = xsalsa20Poly1305Encrypt(plaintext, nonce, sharedKey)
+        esk.fill(0)
+        sharedKey.fill(0)
         return epk + boxed
     }
 
@@ -50,54 +54,52 @@ object SealedBoxCrypto {
         val boxed = sealed.copyOfRange(32, sealed.size)
         val nonce = blake2b(epk + recipientPk, outLen = 24)
         val sharedKey = boxBeforeNm(epk, recipientSk)
-        return xsalsa20Poly1305Decrypt(boxed, nonce, sharedKey)
+        return try {
+            xsalsa20Poly1305Decrypt(boxed, nonce, sharedKey)
+        } finally {
+            sharedKey.fill(0)
+        }
     }
 
     internal fun x25519PublicKey(secretKey: ByteArray): ByteArray = x25519(secretKey, BASE_POINT)
 
-    // ── RFC 7748 X25519 Montgomery Ladder ────────────────────────────────────
+    // ── Constant-Time RFC 7748 X25519 (TweetNaCl 16-limb GF(2^255 - 19)) ─────
 
     internal fun x25519(scalar: ByteArray, uBytes: ByteArray): ByteArray {
-        val k = clampScalar(scalar)
-        val u = decodeUCoordinate(uBytes)
-        var x2 = BigInteger.ONE
-        var z2 = BigInteger.ZERO
-        var x3 = u
-        var z3 = BigInteger.ONE
-        var swap = 0
+        val z = clampScalar(scalar)
+        val x = unpack25519(uBytes)
+        var a = LongArray(16).apply { this[0] = 1L }
+        var b = x.copyOf()
+        var c = LongArray(16)
+        var d = LongArray(16).apply { this[0] = 1L }
 
-        for (t in 254 downTo 0) {
-            val kt = (k[t ushr 3].toInt() ushr (t and 7)) and 1
-            swap = swap xor kt
-            if (swap != 0) {
-                val tx = x2; x2 = x3; x3 = tx
-                val tz = z2; z2 = z3; z3 = tz
-            }
-            swap = kt
-
-            val a = x2.add(z2).mod(P)
-            val aa = a.multiply(a).mod(P)
-            val b = x2.subtract(z2).mod(P)
-            val bb = b.multiply(b).mod(P)
-            val e = aa.subtract(bb).mod(P)
-            val c = x3.add(z3).mod(P)
-            val d = x3.subtract(z3).mod(P)
-            val da = d.multiply(a).mod(P)
-            val cb = c.multiply(b).mod(P)
-            val x3n = da.add(cb).mod(P)
-            x3 = x3n.multiply(x3n).mod(P)
-            val z3n = da.subtract(cb).mod(P)
-            z3 = u.multiply(z3n.multiply(z3n).mod(P)).mod(P)
-            x2 = aa.multiply(bb).mod(P)
-            z2 = e.multiply(aa.add(A24.multiply(e).mod(P)).mod(P)).mod(P)
+        for (i in 254 downTo 0) {
+            val r = (z[i ushr 3].toInt() ushr (i and 7)) and 1
+            sel25519(a, b, r)
+            sel25519(c, d, r)
+            var e = gfAdd(a, c)
+            a = gfSub(a, c)
+            c = gfAdd(b, d)
+            b = gfSub(b, d)
+            d = gfSqr(e)
+            val f = gfSqr(a)
+            a = gfMul(c, a)
+            c = gfMul(b, e)
+            e = gfAdd(a, c)
+            a = gfSub(a, c)
+            b = gfSqr(a)
+            c = gfSub(d, f)
+            a = gfMul(c, GF_121665)
+            a = gfAdd(a, d)
+            c = gfMul(c, a)
+            a = gfMul(d, f)
+            d = gfMul(b, x)
+            b = gfSqr(e)
+            sel25519(a, b, r)
+            sel25519(c, d, r)
         }
-
-        if (swap != 0) {
-            val tx = x2; x2 = x3; x3 = tx
-            val tz = z2; z2 = z3; z3 = tz
-        }
-        val res = x2.multiply(z2.modPow(P.subtract(BigInteger.TWO), P)).mod(P)
-        return encodeLittleEndian32(res)
+        z.fill(0)
+        return pack25519(gfMul(a, inv25519(c)))
     }
 
     private fun clampScalar(s: ByteArray): ByteArray {
@@ -107,28 +109,104 @@ object SealedBoxCrypto {
         return k
     }
 
-    private fun decodeUCoordinate(u: ByteArray): BigInteger {
-        val copy = u.copyOf(32)
-        copy[31] = (copy[31].toInt() and 127).toByte()
-        val be = ByteArray(32) { i -> copy[31 - i] }
-        return BigInteger(1, be).mod(P)
+    private fun car25519(o: LongArray) {
+        for (i in 0 until 16) {
+            o[i] += 1L shl 16
+            val c = o[i] shr 16
+            if (i < 15) {
+                o[i + 1] += c - 1L
+            } else {
+                o[0] += 38L * (c - 1L)
+            }
+            o[i] -= c shl 16
+        }
     }
 
-    private fun encodeLittleEndian32(v: BigInteger): ByteArray {
-        val be = v.toByteArray()
+    private fun sel25519(p: LongArray, q: LongArray, b: Int) {
+        val c = (b - 1).toLong().inv()
+        for (i in 0 until 16) {
+            val t = c and (p[i] xor q[i])
+            p[i] = p[i] xor t
+            q[i] = q[i] xor t
+        }
+    }
+
+    private fun unpack25519(n: ByteArray): LongArray {
+        val o = LongArray(16)
+        for (i in 0 until 16) {
+            o[i] = (n[2 * i].toLong() and 0xFFL) + ((n[2 * i + 1].toLong() and 0xFFL) shl 8)
+        }
+        o[15] = o[15] and 0x7FFFL
+        return o
+    }
+
+    private fun pack25519(n: LongArray): ByteArray {
+        val t = n.copyOf()
+        car25519(t)
+        car25519(t)
+        car25519(t)
+        val m = LongArray(16)
+        repeat(2) {
+            m[0] = t[0] - 0xFFEDL
+            for (i in 1 until 15) {
+                m[i] = t[i] - 0xFFFFL - ((m[i - 1] shr 16) and 1L)
+                m[i - 1] = m[i - 1] and 0xFFFFL
+            }
+            m[15] = t[15] - 0x7FFFL - ((m[14] shr 16) and 1L)
+            val b = ((m[15] shr 16) and 1L).toInt()
+            m[14] = m[14] and 0xFFFFL
+            sel25519(t, m, 1 - b)
+        }
         val out = ByteArray(32)
-        var idx = 0
-        for (i in be.size - 1 downTo 0) {
-            if (idx < 32) out[idx++] = be[i]
+        for (i in 0 until 16) {
+            out[2 * i] = (t[i] and 0xFFL).toByte()
+            out[2 * i + 1] = ((t[i] shr 8) and 0xFFL).toByte()
         }
         return out
+    }
+
+    private fun gfAdd(a: LongArray, b: LongArray): LongArray = LongArray(16) { i -> a[i] + b[i] }
+
+    private fun gfSub(a: LongArray, b: LongArray): LongArray = LongArray(16) { i -> a[i] - b[i] }
+
+    private fun gfMul(a: LongArray, b: LongArray): LongArray {
+        val t = LongArray(31)
+        for (i in 0 until 16) {
+            for (j in 0 until 16) {
+                t[i + j] += a[i] * b[j]
+            }
+        }
+        for (i in 0 until 15) {
+            t[i] += 38L * t[i + 16]
+        }
+        val o = LongArray(16) { i -> t[i] }
+        car25519(o)
+        car25519(o)
+        return o
+    }
+
+    private fun gfSqr(a: LongArray): LongArray = gfMul(a, a)
+
+    private fun inv25519(i: LongArray): LongArray {
+        var c = i.copyOf()
+        for (a in 253 downTo 0) {
+            c = gfSqr(c)
+            if (a != 2 && a != 4) {
+                c = gfMul(c, i)
+            }
+        }
+        return c
     }
 
     // ── NaCl box_beforenm (HSalsa20) & XSalsa20-Poly1305 ─────────────────────
 
     private fun boxBeforeNm(pk: ByteArray, sk: ByteArray): ByteArray {
         val raw = x25519(sk, pk)
-        return hsalsa20(ByteArray(16), raw)
+        return try {
+            hsalsa20(ByteArray(16), raw)
+        } finally {
+            raw.fill(0)
+        }
     }
 
     private fun xsalsa20Poly1305Encrypt(plaintext: ByteArray, nonce24: ByteArray, key32: ByteArray): ByteArray {
@@ -140,6 +218,8 @@ object SealedBoxCrypto {
         val polyKey = stream.copyOfRange(0, 32)
         val ciphertext = stream.copyOfRange(32, stream.size)
         val tag = poly1305Mac(ciphertext, polyKey)
+        subkey.fill(0)
+        polyKey.fill(0)
         return tag + ciphertext
     }
 
@@ -151,12 +231,17 @@ object SealedBoxCrypto {
         val nonce8 = nonce24.copyOfRange(16, 24)
         val polyKey = salsa20Xor(ByteArray(32), nonce8, subkey)
         val expectedTag = poly1305Mac(ciphertext, polyKey)
+        polyKey.fill(0)
         var diff = 0
         for (i in 0 until 16) diff = diff or (tag[i].toInt() xor expectedTag[i].toInt())
-        require(diff == 0) { "Poly1305 authentication failed" }
+        if (diff != 0) {
+            subkey.fill(0)
+            throw IllegalArgumentException("Poly1305 authentication failed")
+        }
         val padded = ByteArray(32 + ciphertext.size)
         System.arraycopy(ciphertext, 0, padded, 32, ciphertext.size)
         val plainPadded = salsa20Xor(padded, nonce8, subkey)
+        subkey.fill(0)
         return plainPadded.copyOfRange(32, plainPadded.size)
     }
 
@@ -219,43 +304,98 @@ object SealedBoxCrypto {
         }
     }
 
-    // ── Poly1305 (RFC 8439) ──────────────────────────────────────────────────
+    // ── Constant-Time Poly1305 (Donna 5x26-bit limbs, RFC 8439) ──────────────
 
-    private fun poly1305Mac(msg: ByteArray, key32: ByteArray): ByteArray {
-        val rBytes = key32.copyOfRange(0, 16)
-        rBytes[3] = (rBytes[3].toInt() and 15).toByte()
-        rBytes[7] = (rBytes[7].toInt() and 15).toByte()
-        rBytes[11] = (rBytes[11].toInt() and 15).toByte()
-        rBytes[15] = (rBytes[15].toInt() and 15).toByte()
-        rBytes[4] = (rBytes[4].toInt() and 252).toByte()
-        rBytes[8] = (rBytes[8].toInt() and 252).toByte()
-        rBytes[12] = (rBytes[12].toInt() and 252).toByte()
+    internal fun poly1305Mac(msg: ByteArray, key32: ByteArray): ByteArray {
+        val r0 = le32Unsigned(key32, 0) and 0x3FFFFFFL
+        val r1 = (le32Unsigned(key32, 3) ushr 2) and 0x3FFFF03L
+        val r2 = (le32Unsigned(key32, 6) ushr 4) and 0x3FFC0FFL
+        val r3 = (le32Unsigned(key32, 9) ushr 6) and 0x3F03FFFL
+        val r4 = (le32Unsigned(key32, 12) ushr 8) and 0x00FFFFFL
 
-        val r = leBytesToBigInt(rBytes)
-        val s = leBytesToBigInt(key32.copyOfRange(16, 32))
-        val p1305 = BigInteger.ONE.shiftLeft(130).subtract(BigInteger.valueOf(5))
-        var acc = BigInteger.ZERO
+        val s1 = r1 * 5L
+        val s2 = r2 * 5L
+        val s3 = r3 * 5L
+        val s4 = r4 * 5L
+
+        var h0 = 0L
+        var h1 = 0L
+        var h2 = 0L
+        var h3 = 0L
+        var h4 = 0L
+
+        val block = ByteArray(17)
         var offset = 0
         while (offset < msg.size) {
-            val len = minOf(16, msg.size - offset)
-            val block = ByteArray(len + 1)
-            System.arraycopy(msg, offset, block, 0, len)
-            block[len] = 1
-            val n = leBytesToBigInt(block)
-            acc = acc.add(n).multiply(r).mod(p1305)
-            offset += len
-        }
-        val tagInt = acc.add(s)
-        val out = ByteArray(16)
-        for (i in 0 until 16) {
-            out[i] = tagInt.shiftRight(i * 8).and(BigInteger.valueOf(0xFF)).toByte()
-        }
-        return out
-    }
+            val rem = minOf(16, msg.size - offset)
+            block.fill(0)
+            System.arraycopy(msg, offset, block, 0, rem)
+            block[rem] = 1
 
-    private fun leBytesToBigInt(b: ByteArray): BigInteger {
-        val be = ByteArray(b.size) { i -> b[b.size - 1 - i] }
-        return BigInteger(1, be)
+            h0 += le32Unsigned(block, 0) and 0x3FFFFFFL
+            h1 += (le32Unsigned(block, 3) ushr 2) and 0x3FFFFFFL
+            h2 += (le32Unsigned(block, 6) ushr 4) and 0x3FFFFFFL
+            h3 += (le32Unsigned(block, 9) ushr 6) and 0x3FFFFFFL
+            h4 += (le32Unsigned(block, 12) ushr 8) or ((block[16].toLong() and 0xFFL) shl 24)
+
+            val d0 = h0 * r0 + h1 * s4 + h2 * s3 + h3 * s2 + h4 * s1
+            var d1 = h0 * r1 + h1 * r0 + h2 * s4 + h3 * s3 + h4 * s2
+            var d2 = h0 * r2 + h1 * r1 + h2 * r0 + h3 * s4 + h4 * s3
+            var d3 = h0 * r3 + h1 * r2 + h2 * r1 + h3 * r0 + h4 * s4
+            var d4 = h0 * r4 + h1 * r3 + h2 * r2 + h3 * r1 + h4 * r0
+
+            var c = d0 ushr 26; h0 = d0 and 0x3FFFFFFL
+            d1 += c; c = d1 ushr 26; h1 = d1 and 0x3FFFFFFL
+            d2 += c; c = d2 ushr 26; h2 = d2 and 0x3FFFFFFL
+            d3 += c; c = d3 ushr 26; h3 = d3 and 0x3FFFFFFL
+            d4 += c; c = d4 ushr 26; h4 = d4 and 0x3FFFFFFL
+            h0 += c * 5L; c = h0 ushr 26; h0 = h0 and 0x3FFFFFFL
+            h1 += c
+
+            offset += rem
+        }
+
+        // Full carry propagation
+        var c = h1 ushr 26; h1 = h1 and 0x3FFFFFFL
+        h2 += c; c = h2 ushr 26; h2 = h2 and 0x3FFFFFFL
+        h3 += c; c = h3 ushr 26; h3 = h3 and 0x3FFFFFFL
+        h4 += c; c = h4 ushr 26; h4 = h4 and 0x3FFFFFFL
+        h0 += c * 5L; c = h0 ushr 26; h0 = h0 and 0x3FFFFFFL
+        h1 += c
+
+        // Compute g = h + 5 - 2^130
+        var g0 = h0 + 5L; c = g0 ushr 26; g0 = g0 and 0x3FFFFFFL
+        var g1 = h1 + c; c = g1 ushr 26; g1 = g1 and 0x3FFFFFFL
+        var g2 = h2 + c; c = g2 ushr 26; g2 = g2 and 0x3FFFFFFL
+        var g3 = h3 + c; c = g3 ushr 26; g3 = g3 and 0x3FFFFFFL
+        var g4 = h4 + c - (1L shl 26)
+
+        // Constant-time select: mask = -1L if g4 < 0 (keep h), 0L if g4 >= 0 (use g)
+        val mask = g4 shr 63
+        val invMask = mask.inv()
+        h0 = (h0 and mask) or (g0 and invMask)
+        h1 = (h1 and mask) or (g1 and invMask)
+        h2 = (h2 and mask) or (g2 and invMask)
+        h3 = (h3 and mask) or (g3 and invMask)
+        h4 = (h4 and mask) or (g4 and invMask)
+
+        // Pack 128-bit h and add pad s = key32[16..31]
+        val f0 = (h0 or (h1 shl 26)) and 0xFFFFFFFFL
+        val f1 = ((h1 ushr 6) or (h2 shl 20)) and 0xFFFFFFFFL
+        val f2 = ((h2 ushr 12) or (h3 shl 14)) and 0xFFFFFFFFL
+        val f3 = ((h3 ushr 18) or (h4 shl 8)) and 0xFFFFFFFFL
+
+        val t0 = f0 + le32Unsigned(key32, 16)
+        val t1 = f1 + le32Unsigned(key32, 20) + (t0 ushr 32)
+        val t2 = f2 + le32Unsigned(key32, 24) + (t1 ushr 32)
+        val t3 = f3 + le32Unsigned(key32, 28) + (t2 ushr 32)
+
+        val out = ByteArray(16)
+        putLe32(out, 0, t0.toInt())
+        putLe32(out, 4, t1.toInt())
+        putLe32(out, 8, t2.toInt())
+        putLe32(out, 12, t3.toInt())
+        return out
     }
 
     // ── BLAKE2b (RFC 7693) ───────────────────────────────────────────────────
@@ -345,6 +485,8 @@ object SealedBoxCrypto {
             ((b[o + 1].toInt() and 0xFF) shl 8) or
             ((b[o + 2].toInt() and 0xFF) shl 16) or
             ((b[o + 3].toInt() and 0xFF) shl 24)
+
+    private fun le32Unsigned(b: ByteArray, o: Int): Long = le32(b, o).toLong() and 0xFFFFFFFFL
 
     private fun putLe32(b: ByteArray, o: Int, v: Int) {
         b[o] = (v and 0xFF).toByte()

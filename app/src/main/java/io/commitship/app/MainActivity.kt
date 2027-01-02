@@ -24,9 +24,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.commitship.app.data.ThemePreference
 import io.commitship.app.security.BiometricAuthHelper
 import io.commitship.app.ui.CommitShipApp
@@ -56,10 +57,21 @@ class MainActivity : FragmentActivity() {
             var biometricUnlocked by rememberSaveable { mutableStateOf(false) }
             var biometricError by rememberSaveable { mutableStateOf<String?>(null) }
 
+            val biometricAvailable = remember(
+                uiState.hasToken,
+                uiState.safetyGuards.biometricLockEnabled,
+            ) {
+                if (uiState.hasToken && uiState.safetyGuards.biometricLockEnabled) {
+                    BiometricAuthHelper.canAuthenticate(this)
+                } else {
+                    false
+                }
+            }
+
             val requiresLock = uiState.hasToken &&
                 uiState.safetyGuards.biometricLockEnabled &&
                 !biometricUnlocked &&
-                BiometricAuthHelper.canAuthenticate(this)
+                biometricAvailable
 
             LaunchedEffect(requiresLock) {
                 if (requiresLock) {
@@ -156,33 +168,35 @@ class MainActivity : FragmentActivity() {
 
     private fun dispatchIncomingIntent(incoming: Intent?) {
         if (incoming == null) return
-        when (incoming.action) {
-            Intent.ACTION_VIEW -> {
-                val url = incoming.dataString
-                if (!url.isNullOrBlank()) {
-                    viewModel.handleGitHubDeepLink(url)
+        runCatching {
+            when (incoming.action) {
+                Intent.ACTION_VIEW -> {
+                    val url = incoming.dataString
+                    if (!url.isNullOrBlank()) {
+                        viewModel.handleGitHubDeepLink(url)
+                    }
                 }
-            }
-            Intent.ACTION_SEND -> {
-                val uri = IntentCompat.getParcelableExtra(incoming, Intent.EXTRA_STREAM, Uri::class.java)
-                val text = incoming.getStringExtra(Intent.EXTRA_TEXT)
-                val subject = incoming.getStringExtra(Intent.EXTRA_SUBJECT)
-                viewModel.receiveSharedIntent(
-                    uris = listOfNotNull(uri),
-                    sharedText = text,
-                    subject = subject,
-                )
-            }
-            Intent.ACTION_SEND_MULTIPLE -> {
-                val uris = IntentCompat.getParcelableArrayListExtra(incoming, Intent.EXTRA_STREAM, Uri::class.java)
-                    .orEmpty()
-                val text = incoming.getStringExtra(Intent.EXTRA_TEXT)
-                val subject = incoming.getStringExtra(Intent.EXTRA_SUBJECT)
-                viewModel.receiveSharedIntent(
-                    uris = uris,
-                    sharedText = text,
-                    subject = subject,
-                )
+                Intent.ACTION_SEND -> {
+                    val uri = IntentCompat.getParcelableExtra(incoming, Intent.EXTRA_STREAM, Uri::class.java)
+                    val text = incoming.getStringExtra(Intent.EXTRA_TEXT)
+                    val subject = incoming.getStringExtra(Intent.EXTRA_SUBJECT)
+                    viewModel.receiveSharedIntent(
+                        uris = listOfNotNull(uri),
+                        sharedText = text,
+                        subject = subject,
+                    )
+                }
+                Intent.ACTION_SEND_MULTIPLE -> {
+                    val uris = IntentCompat.getParcelableArrayListExtra(incoming, Intent.EXTRA_STREAM, Uri::class.java)
+                        .orEmpty()
+                    val text = incoming.getStringExtra(Intent.EXTRA_TEXT)
+                    val subject = incoming.getStringExtra(Intent.EXTRA_SUBJECT)
+                    viewModel.receiveSharedIntent(
+                        uris = uris,
+                        sharedText = text,
+                        subject = subject,
+                    )
+                }
             }
         }
     }

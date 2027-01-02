@@ -26,3 +26,8 @@
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
 -keep class io.commitship.app.widget.** { *; }
+
+# Keep Jetpack WindowManager extensions & BiometricPrompt reflection hooks
+-dontwarn androidx.window.extensions.**
+-keep class androidx.window.layout.** { *; }
+-keep class androidx.biometric.** { *; }

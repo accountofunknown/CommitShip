@@ -23,7 +23,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       signed: ${{ steps.keystore.outputs.signed }}
-      release_artifact_name: ${{ steps.pkg.outputs.release_artifact_name }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -91,20 +90,17 @@ jobs:
           RELEASE_DIR="$RUNNER_TEMP/artifacts/release"
           DEBUG_DIR="$RUNNER_TEMP/artifacts/debug"
           mkdir -p "$RELEASE_DIR" "$DEBUG_DIR"
-          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
 
           if [ "${{ steps.keystore.outputs.signed }}" = "true" ] && [ -f "app/build/outputs/apk/release/app-release.apk" ]; then
             RELEASE_NAME="CommitShip-v${VERSION_NAME}-build${{ github.run_number }}-release.apk"
             RELEASE_APK="$RELEASE_DIR/$RELEASE_NAME"
             cp app/build/outputs/apk/release/app-release.apk "$RELEASE_APK"
             echo "release_apk=$RELEASE_APK" >> "$GITHUB_OUTPUT"
-            echo "release_artifact_name=$RELEASE_NAME" >> "$GITHUB_OUTPUT"
           elif [ -f "app/build/outputs/apk/release/app-release-unsigned.apk" ]; then
             RELEASE_NAME="CommitShip-v${VERSION_NAME}-build${{ github.run_number }}-release-unsigned.apk"
             RELEASE_APK="$RELEASE_DIR/$RELEASE_NAME"
             cp app/build/outputs/apk/release/app-release-unsigned.apk "$RELEASE_APK"
             echo "release_apk=$RELEASE_APK" >> "$GITHUB_OUTPUT"
-            echo "release_artifact_name=$RELEASE_NAME" >> "$GITHUB_OUTPUT"
           fi
 
           DEBUG_APK="$DEBUG_DIR/CommitShip-v${VERSION_NAME}-build${{ github.run_number }}-debug.apk"
@@ -147,8 +143,9 @@ jobs:
       - name: Download signed release artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.build-and-test.outputs.release_artifact_name }}
+          pattern: '*-release.apk'
           path: release-files
+          merge-multiple: true
 
       - name: Publish GitHub Release on version tag
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1

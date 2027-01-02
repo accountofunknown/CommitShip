@@ -16,7 +16,11 @@ import okio.ByteString.Companion.decodeBase64
  * Full-featured Git & GitHub REST + GraphQL API layer built strictly on top of [GitHubApiClient],
  * inheriting its HTTPS-only `api.github.com` host lock and Authorization header handling.
  */
-internal val sharedGitHubJson = Json { ignoreUnknownKeys = true }
+internal val sharedGitHubJson = Json {
+    ignoreUnknownKeys = true
+    isLenient = true
+    coerceInputValues = true
+}
 
 class GitHubExtendedApi(
     internal val api: GitHubApiClient,
@@ -773,7 +777,7 @@ class GitHubExtendedApi(
         )
 
         private val HEX_COLOR_REGEX = Regex("^[0-9a-fA-F]{6}$")
-        private val DATE_ONLY_REGEX = Regex("^\d{4}-\d{2}-\d{2}$")
+        private val DATE_ONLY_REGEX = Regex("""^\d{4}-\d{2}-\d{2}$""")
 
         /** Normalizes a label hex color to 6 lowercase hex chars without `#` (defaults to `6e7781`). */
         fun normalizeLabelColorHex(raw: String): String {

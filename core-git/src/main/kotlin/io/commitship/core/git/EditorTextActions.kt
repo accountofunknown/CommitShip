@@ -138,8 +138,8 @@ object EditorTextActions {
         return try {
             Regex(pattern)
             true
-        } catch (_: Exception) {
-            if (_ is CancellationException) throw _
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
             false
         }
     }
@@ -155,8 +155,8 @@ object EditorTextActions {
             val regex = try {
                 if (ignoreCase) Regex(query, setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
                 else Regex(query, setOf(RegexOption.MULTILINE))
-            } catch (_: Exception) {
-            if (_ is CancellationException) throw _
+            } catch (e: Exception) {
+            if (e is CancellationException) throw e
                 return emptyList()
             }
             return regex.findAll(text)
@@ -186,14 +186,14 @@ object EditorTextActions {
             val regex = try {
                 if (ignoreCase) Regex(query, setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
                 else Regex(query, setOf(RegexOption.MULTILINE))
-            } catch (_: Exception) {
-            if (_ is CancellationException) throw _
+            } catch (e: Exception) {
+            if (e is CancellationException) throw e
                 return text
             }
             return try {
                 regex.replace(text, replacement)
-            } catch (_: Exception) {
-            if (_ is CancellationException) throw _
+            } catch (e: Exception) {
+            if (e is CancellationException) throw e
                 regex.replace(text) { replacement }
             }
         }

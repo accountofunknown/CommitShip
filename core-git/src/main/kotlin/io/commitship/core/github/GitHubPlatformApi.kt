@@ -1,6 +1,5 @@
 package io.commitship.core.github
 
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -11,11 +10,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okio.ByteString.Companion.decodeBase64
 
-private val sharedGitHubJson = Json {
-    ignoreUnknownKeys = true
-    isLenient = true
-    coerceInputValues = true
-}
 
 // ── Pure helpers (tested on JVM) ─────────────────────────────────────────────
 

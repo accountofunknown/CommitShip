@@ -39,7 +39,7 @@ import kotlinx.coroutines.withContext
 class CommitShipViewModel(application: Application) : AndroidViewModel(application) {
 
     private val tokenStore = SecureTokenStore(application)
-    fun currentToken(): String? = tokenStore.loadToken()
+    fun currentToken(): String? = tokenStore.getToken()
     private val prefsStore = RepoPreferencesStore(application)
     internal val draftStore = StagingDraftStore(application)
     internal val draftMutex = Mutex()

@@ -479,7 +479,7 @@ fun GitHubHubScreen(
                             "${repo.fullName} · ${uiState.selectedBranch}",
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        val latestRun = hubState.workflowRuns.firstOrNull()
+                        val latestRun = uiState.workflowRuns.firstOrNull()
                         Text(
                             "CI: ${latestRun?.conclusion ?: latestRun?.status ?: "Idle"} · PRs: ${hubState.pullRequests.size} · Issues: ${hubState.issues.size}",
                             style = MaterialTheme.typography.bodySmall,
@@ -1018,7 +1018,7 @@ fun GitHubHubScreen(
                 CommitShipAppWidgetProvider.updateSnapshot(
                     context = context,
                     repoName = uiState.selectedRepo?.fullName ?: "CommitShip",
-                    ciStatus = hubState.workflowRuns.firstOrNull()?.conclusion ?: "Ready",
+                    ciStatus = uiState.workflowRuns.firstOrNull()?.conclusion ?: "Ready",
                     unreadCount = hubState.unreadNotificationCount,
                     contributionsTotal = hubState.myContributions.totalContributions,
                 )

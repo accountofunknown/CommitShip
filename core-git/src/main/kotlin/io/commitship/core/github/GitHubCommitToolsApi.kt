@@ -144,7 +144,7 @@ suspend fun GitHubExtendedApi.cherryPickOrRevertCommit(
     val detail = api.getJson<CommitDetailResponse>("$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/commits/${api.enc(commitSha)}")
     val headSha = api.getBranchHeadSha(owner, repo, targetBranch)
     val baseTreeSha = api.getCommitTreeSha(owner, repo, headSha)
-    val treeEntries = mutableListOf<GitTreeEntryRequest>()
+    val treeEntries = mutableListOf<CreateTreeEntryDto>()
 
     for (file in detail.files) {
         val patch = file.patch ?: continue
@@ -156,7 +156,7 @@ suspend fun GitHubExtendedApi.cherryPickOrRevertCommit(
 
         val updatedText = applyUnifiedPatch(currentText, patch, reverse = isRevert)
         val blobSha = api.createBlob(owner, repo, updatedText.toByteArray(Charsets.UTF_8))
-        treeEntries += GitTreeEntryRequest(
+        treeEntries += CreateTreeEntryDto(
             path = file.filename,
             mode = "100644",
             type = "blob",
@@ -173,7 +173,7 @@ suspend fun GitHubExtendedApi.cherryPickOrRevertCommit(
     } else {
         "$subject (cherry picked from commit $shortSha)"
     }
-    val newCommitSha = api.createCommit(owner, repo, msg, newTreeSha, listOf(headSha))
-    api.updateBranchRef(owner, repo, targetBranch, newCommitSha, force = false)
-    return newCommitSha
+    val newCommit = api.createCommit(owner, repo, msg, newTreeSha, headSha)
+    api.updateBranchRef(owner, repo, targetBranch, newCommit.sha, force = false)
+    return newCommit.sha
 }

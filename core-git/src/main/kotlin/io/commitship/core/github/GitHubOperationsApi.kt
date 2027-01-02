@@ -24,24 +24,24 @@ fun formatCacheSizeMb(sizeInBytes: Long): String {
 
 suspend fun GitHubExtendedApi.listActionsCaches(owner: String, repo: String): List<ActionsCacheItem> {
     val resp = api.getJson<ActionsCachesResponse>(
-        "$baseUrl/repos/${enc(owner)}/${enc(repo)}/actions/caches?per_page=30"
+        "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/actions/caches?per_page=30"
     )
     return resp.actionsCaches
 }
 
 suspend fun GitHubExtendedApi.deleteActionsCache(owner: String, repo: String, cacheId: Long) {
-    api.sendNoContent("DELETE", "$baseUrl/repos/${enc(owner)}/${enc(repo)}/actions/caches/$cacheId")
+    api.sendNoContent("DELETE", "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/actions/caches/$cacheId")
 }
 
 suspend fun GitHubExtendedApi.listActionsRunners(owner: String, repo: String): List<ActionsRunnerItem> {
     val resp = api.getJson<ActionsRunnersResponse>(
-        "$baseUrl/repos/${enc(owner)}/${enc(repo)}/actions/runners?per_page=30"
+        "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/actions/runners?per_page=30"
     )
     return resp.runners
 }
 
 suspend fun GitHubExtendedApi.listPendingDeployments(owner: String, repo: String, runId: Long): List<PendingDeploymentItem> {
-    return api.getJson("$baseUrl/repos/${enc(owner)}/${enc(repo)}/actions/runs/$runId/pending_deployments")
+    return api.getJson("$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/actions/runs/$runId/pending_deployments")
 }
 
 suspend fun GitHubExtendedApi.reviewPendingDeployment(
@@ -57,7 +57,7 @@ suspend fun GitHubExtendedApi.reviewPendingDeployment(
         put("state", if (approve) "approved" else "rejected")
         put("comment", comment.trim().ifBlank { if (approve) "Approved via CommitShip" else "Rejected via CommitShip" })
     }.toString()
-    api.postRawJson("$baseUrl/repos/${enc(owner)}/${enc(repo)}/actions/runs/$runId/pending_deployments", payload)
+    api.postRawJson("$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/actions/runs/$runId/pending_deployments", payload)
 }
 
 fun parsePrReviewThreadsGraphQl(rawJson: String): List<PrReviewThreadItem> {
@@ -151,11 +151,11 @@ suspend fun GitHubExtendedApi.setPrReviewThreadResolved(threadId: String, resolv
 }
 
 suspend fun GitHubExtendedApi.listSecretScanningAlerts(owner: String, repo: String): List<SecretScanningAlertItem> {
-    return api.getJson("$baseUrl/repos/${enc(owner)}/${enc(repo)}/secret-scanning/alerts?state=open&per_page=20")
+    return api.getJson("$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/secret-scanning/alerts?state=open&per_page=20")
 }
 
 suspend fun GitHubExtendedApi.listRepoRulesets(owner: String, repo: String): List<RepoRulesetItem> {
-    return api.getJson("$baseUrl/repos/${enc(owner)}/${enc(repo)}/rulesets?per_page=20")
+    return api.getJson("$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/rulesets?per_page=20")
 }
 
 suspend fun GitHubExtendedApi.muteNotificationThread(threadId: String) {
@@ -163,7 +163,7 @@ suspend fun GitHubExtendedApi.muteNotificationThread(threadId: String) {
         put("subscribed", false)
         put("ignored", true)
     }.toString()
-    api.sendNoContent("PUT", "$baseUrl/notifications/threads/${enc(threadId)}/subscription", payload)
+    api.sendNoContent("PUT", "$baseUrl/notifications/threads/${api.enc(threadId)}/subscription", payload)
 }
 
 suspend fun GitHubExtendedApi.changeMyUserStatus(

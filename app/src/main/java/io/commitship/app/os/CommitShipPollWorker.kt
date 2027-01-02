@@ -33,7 +33,7 @@ class CommitShipPollWorker(
     @SuppressLint("MissingPermission")
     override suspend fun doWork(): Result {
         val tokenStore = SecureTokenStore(applicationContext)
-        val token = tokenStore.loadToken()
+        val token = tokenStore.getToken()
         if (token.isNullOrBlank()) return Result.success()
 
         CommitShipNotificationChannels.ensureChannels(applicationContext)

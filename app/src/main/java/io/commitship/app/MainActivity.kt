@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,7 +36,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.fragment.app.FragmentActivity
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.commitship.app.data.ThemePreference
 import io.commitship.app.security.BiometricAuthHelper
 import io.commitship.app.ui.CommitShipApp
@@ -50,10 +50,10 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        runCatching { enableEdgeToEdge() }
         dispatchIncomingIntent(intent)
         setContent {
-            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val uiState by viewModel.uiState.collectAsState()
             var biometricUnlocked by rememberSaveable { mutableStateOf(false) }
             var biometricError by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -92,15 +92,17 @@ class MainActivity : FragmentActivity() {
                 ThemePreference.SYSTEM -> isSystemInDarkTheme()
             }
             LaunchedEffect(isDark) {
-                val style = if (isDark) {
-                    SystemBarStyle.dark(Color.TRANSPARENT)
-                } else {
-                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                runCatching {
+                    val style = if (isDark) {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    }
+                    enableEdgeToEdge(
+                        statusBarStyle = style,
+                        navigationBarStyle = style,
+                    )
                 }
-                enableEdgeToEdge(
-                    statusBarStyle = style,
-                    navigationBarStyle = style,
-                )
             }
             CommitShipTheme(themePreference = uiState.themePreference) {
                 if (requiresLock) {

@@ -55,7 +55,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,8 +92,8 @@ fun CommitShipApp(
     viewModel: CommitShipViewModel,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
-    val hubState by viewModel.hub.state.collectAsStateWithLifecycle()
-    val exploreState by viewModel.explore.state.collectAsStateWithLifecycle()
+    val hubState by viewModel.hub.state.collectAsState()
+    val exploreState by viewModel.explore.state.collectAsState()
     val context = LocalContext.current
     val diffColors = LocalDiffColors.current
 

@@ -35,15 +35,23 @@ data class WikiSnapshot(
 class GitWikiClient(
     private val tokenProvider: () -> String?,
     httpClient: OkHttpClient = GitHubApiClient.defaultClient(),
+    private val apiBaseUrlProvider: () -> String = { GitHubApiClient.BASE_URL },
 ) {
     internal data class RawGitObject(val type: Int, val data: ByteArray)
     data class GitTreeEntry(val mode: String, val name: String, val shaHex: String)
 
+    internal val webHost: String
+        get() = GitHubApiClient.webHostFromApiBaseUrl(apiBaseUrlProvider())
+
+    internal fun wikiBaseUrl(owner: String, repo: String): String =
+        "https://$webHost/$owner/$repo.wiki.git"
+
     private val client = httpClient.newBuilder()
         .addNetworkInterceptor { chain ->
             val u = chain.request().url
-            if (!u.scheme.equals("https", true) || !u.host.equals("github.com", true)) {
-                throw SecurityException("GitWikiClient restricted strictly to https://github.com")
+            val expectedHost = webHost
+            if (!u.scheme.equals("https", true) || !u.host.equals(expectedHost, true)) {
+                throw SecurityException("GitWikiClient restricted strictly to https://$expectedHost")
             }
             chain.proceed(chain.request())
         }
@@ -55,7 +63,7 @@ class GitWikiClient(
     }
 
     suspend fun loadWiki(owner: String, repo: String): WikiSnapshot = withContext(Dispatchers.IO) {
-        val base = "https://github.com/$owner/$repo.wiki.git"
+        val base = wikiBaseUrl(owner, repo)
         val refsReq = Request.Builder()
             .url("$base/info/refs?service=git-upload-pack")
             .header("Authorization", authHeader())
@@ -160,7 +168,7 @@ class GitWikiClient(
         }.toByteArray()
 
         val pushReq = Request.Builder()
-            .url("https://github.com/$owner/$repo.wiki.git/git-receive-pack")
+            .url("${wikiBaseUrl(owner, repo)}/git-receive-pack")
             .header("Authorization", authHeader())
             .header("Content-Type", "application/x-git-receive-pack-request")
             .header("Accept", "application/x-git-receive-pack-result")

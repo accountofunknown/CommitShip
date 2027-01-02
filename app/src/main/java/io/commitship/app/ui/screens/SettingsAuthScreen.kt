@@ -339,7 +339,10 @@ fun SettingsAuthScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             uiState.savedAccounts.forEach { login ->
-                                val isCurrent = uiState.currentUser?.login.equals(login, ignoreCase = true)
+                                val acctHost = uiState.savedAccountHosts[login] ?: "github.com"
+                                val bareLogin = login.substringBefore('@')
+                                val isCurrent = uiState.currentUser?.login.equals(bareLogin, ignoreCase = true) &&
+                                    uiState.activeHost.equals(acctHost, ignoreCase = true)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,

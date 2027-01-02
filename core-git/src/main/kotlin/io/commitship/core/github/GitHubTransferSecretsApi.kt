@@ -69,36 +69,103 @@ suspend fun GitHubExtendedApi.deleteActionsSecret(owner: String, repo: String, s
     api.sendNoContent("DELETE", "$baseUrl/repos/${api.enc(owner)}/${api.enc(repo)}/actions/secrets/${api.enc(secretName.trim())}")
 }
 
-// ── Release Asset Binary Upload (uploads.github.com) & Safe 302 Downloads (*.githubusercontent.com) ──
+// ── Host-Isolated Release Asset Uploads & Safe 302 Log/Artifact Downloads ──
 
 class GitHubTransferClient(
     private val tokenProvider: () -> String?,
     httpClient: OkHttpClient = GitHubApiClient.defaultClient(),
+    private val apiBaseUrlProvider: () -> String = { GitHubApiClient.BASE_URL },
 ) {
-    private val noRedirectClient = httpClient.newBuilder()
+    internal val apiBaseUrl: String
+        get() = GitHubApiClient.normalizeApiBaseUrl(apiBaseUrlProvider())
+
+    internal fun releaseAssetUploadUrl(
+        owner: String,
+        repo: String,
+        releaseId: Long,
+        encodedName: String,
+    ): String {
+        val base = apiBaseUrl
+        return if (base == GitHubApiClient.BASE_URL) {
+            "https://uploads.github.com/repos/$owner/$repo/releases/$releaseId/assets?name=$encodedName"
+        } else {
+            val ghesHost = GitHubApiClient.webHostFromApiBaseUrl(base)
+            "https://$ghesHost/api/uploads/repos/$owner/$repo/releases/$releaseId/assets?name=$encodedName"
+        }
+    }
+
+    internal fun jobLogsUrl(owner: String, repo: String, jobId: Long): String =
+        "$apiBaseUrl/repos/$owner/$repo/actions/jobs/$jobId/logs"
+
+    internal fun artifactZipUrl(owner: String, repo: String, artifactId: Long): String =
+        "$apiBaseUrl/repos/$owner/$repo/actions/artifacts/$artifactId/zip"
+
+    private fun isAllowedAuthenticatedApiHost(host: String): Boolean {
+        val base = apiBaseUrl
+        val expectedHost = GitHubApiClient.extractHost(base)
+        return host.equals(expectedHost, ignoreCase = true)
+    }
+
+    private fun isAllowedUploadHost(host: String): Boolean {
+        val base = apiBaseUrl
+        return if (base == GitHubApiClient.BASE_URL) {
+            host.equals("uploads.github.com", ignoreCase = true)
+        } else {
+            val ghesHost = GitHubApiClient.webHostFromApiBaseUrl(base)
+            host.equals(ghesHost, ignoreCase = true)
+        }
+    }
+
+    private fun isAllowedSignedDownloadHost(host: String): Boolean {
+        val lower = host.lowercase()
+        val base = apiBaseUrl
+        return if (base == GitHubApiClient.BASE_URL) {
+            lower == "api.github.com" ||
+                lower == "githubusercontent.com" ||
+                lower.endsWith(".githubusercontent.com")
+        } else {
+            val ghesHost = GitHubApiClient.webHostFromApiBaseUrl(base).lowercase()
+            lower == ghesHost || lower.endsWith(".$ghesHost")
+        }
+    }
+
+    private val authenticatedApiClient = httpClient.newBuilder()
         .followRedirects(false)
         .followSslRedirects(false)
-        .build()
-
-    private val rawClient = httpClient.newBuilder()
         .addNetworkInterceptor { chain ->
             val u = chain.request().url
-            val host = u.host.lowercase()
-            val allowed = u.scheme.equals("https", true) && (
-                host == "uploads.github.com" ||
-                    host == "api.github.com" ||
-                    host == "githubusercontent.com" ||
-                    host.endsWith(".githubusercontent.com")
-                )
-            if (!allowed) {
-                throw SecurityException("Blocked transfer outside GitHub domains: ${u.scheme}://${u.host}")
+            if (!u.scheme.equals("https", true) || !isAllowedAuthenticatedApiHost(u.host)) {
+                throw SecurityException("Blocked authenticated transfer to disallowed host: ${u.scheme}://${u.host}")
+            }
+            chain.proceed(chain.request())
+        }
+        .build()
+
+    private val authenticatedUploadClient = httpClient.newBuilder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .addNetworkInterceptor { chain ->
+            val u = chain.request().url
+            if (!u.scheme.equals("https", true) || !isAllowedUploadHost(u.host)) {
+                throw SecurityException("Blocked authenticated upload to disallowed host: ${u.scheme}://${u.host}")
+            }
+            chain.proceed(chain.request())
+        }
+        .build()
+
+    private val signedDownloadClient = httpClient.newBuilder()
+        .addNetworkInterceptor { chain ->
+            val u = chain.request().url
+            if (!u.scheme.equals("https", true) || !isAllowedSignedDownloadHost(u.host)) {
+                throw SecurityException("Blocked signed download outside active GitHub host: ${u.scheme}://${u.host}")
             }
             chain.proceed(chain.request())
         }
         .build()
 
     /**
-     * Uploads a binary release asset to `https://uploads.github.com/repos/{owner}/{repo}/releases/{id}/assets`.
+     * Uploads a binary release asset to `uploads.github.com` (on github.com) or
+     * `https://<ghes-host>/api/uploads/...` (on GHES).
      */
     suspend fun uploadReleaseAsset(
         owner: String,
@@ -110,15 +177,15 @@ class GitHubTransferClient(
     ) = withContext(Dispatchers.IO) {
         val token = tokenProvider()?.trim().orEmpty()
         val encName = URLEncoder.encode(fileName, "UTF-8").replace("+", "%20")
-        val url = "https://uploads.github.com/repos/$owner/$repo/releases/$releaseId/assets?name=$encName"
+        val url = releaseAssetUploadUrl(owner, repo, releaseId, encName)
         val req = Request.Builder()
             .url(url)
             .header("Accept", "application/vnd.github+json")
             .header("Authorization", "Bearer $token")
-            .header("User-Agent", "CommitShip/3.6.0 (Android; FOSS)")
+            .header("User-Agent", "CommitShip/3.8.0 (Android; FOSS)")
             .post(bytes.toRequestBody(contentType.ifBlank { "application/octet-stream" }.toMediaType()))
             .build()
-        rawClient.newCall(req).execute().use { resp ->
+        authenticatedUploadClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
                 throw IllegalStateException("Release asset upload failed (HTTP ${resp.code}): ${resp.body?.string().orEmpty().take(200)}")
             }
@@ -127,7 +194,7 @@ class GitHubTransferClient(
 
     /**
      * Downloads raw job logs (`GET /repos/{owner}/{repo}/actions/jobs/{jobId}/logs`).
-     * Follows the 302 redirect to signed `*.githubusercontent.com` WITHOUT sending Authorization.
+     * Follows the 302 redirect WITHOUT sending Authorization.
      */
     suspend fun downloadRawJobLogs(
         owner: String,
@@ -135,7 +202,7 @@ class GitHubTransferClient(
         jobId: Long,
         maxChars: Int = 40_000,
     ): String = withContext(Dispatchers.IO) {
-        val bytes = downloadWithSafeRedirect("https://api.github.com/repos/$owner/$repo/actions/jobs/$jobId/logs")
+        val bytes = downloadWithSafeRedirect(jobLogsUrl(owner, repo, jobId))
         val text = String(bytes, Charsets.UTF_8)
         if (text.length > maxChars) text.takeLast(maxChars) else text
     }
@@ -149,7 +216,7 @@ class GitHubTransferClient(
         repo: String,
         artifactId: Long,
     ): ByteArray = withContext(Dispatchers.IO) {
-        downloadWithSafeRedirect("https://api.github.com/repos/$owner/$repo/actions/artifacts/$artifactId/zip")
+        downloadWithSafeRedirect(artifactZipUrl(owner, repo, artifactId))
     }
 
     private fun downloadWithSafeRedirect(apiUrl: String): ByteArray {
@@ -158,10 +225,10 @@ class GitHubTransferClient(
             .url(apiUrl)
             .header("Accept", "application/vnd.github+json")
             .header("Authorization", "Bearer $token")
-            .header("User-Agent", "CommitShip/3.6.0 (Android; FOSS)")
+            .header("User-Agent", "CommitShip/3.8.0 (Android; FOSS)")
             .get()
             .build()
-        val redirectUrl = noRedirectClient.newCall(firstReq).execute().use { resp ->
+        val redirectUrl = authenticatedApiClient.newCall(firstReq).execute().use { resp ->
             if (resp.isRedirect) {
                 resp.header("Location") ?: throw IllegalStateException("Missing redirect Location header")
             } else if (resp.isSuccessful) {
@@ -173,10 +240,10 @@ class GitHubTransferClient(
         // Fetch signed redirect URL with ZERO Authorization header
         val signedReq = Request.Builder()
             .url(redirectUrl)
-            .header("User-Agent", "CommitShip/3.6.0 (Android; FOSS)")
+            .header("User-Agent", "CommitShip/3.8.0 (Android; FOSS)")
             .get()
             .build()
-        rawClient.newCall(signedReq).execute().use { resp ->
+        signedDownloadClient.newCall(signedReq).execute().use { resp ->
             if (!resp.isSuccessful) throw IllegalStateException("Signed download failed (HTTP ${resp.code})")
             return resp.body?.bytes() ?: ByteArray(0)
         }

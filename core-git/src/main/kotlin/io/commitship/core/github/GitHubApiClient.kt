@@ -91,6 +91,10 @@ class GitHubApiClient(
     internal val graphqlUrl: String
         get() = toGraphqlUrl(apiBaseUrl)
 
+    fun activeApiBaseUrl(): String = apiBaseUrl
+
+    fun activeWebHost(): String = webHostFromApiBaseUrl(apiBaseUrl)
+
     private val client: OkHttpClient = httpClient.newBuilder()
         .addInterceptor { chain ->
             val req = chain.request()
@@ -529,6 +533,11 @@ class GitHubApiClient(
         internal fun extractHost(apiBase: String): String {
             val after = apiBase.removePrefix("https://").removePrefix("HTTPS://")
             return after.substringBefore('/').substringBefore(':').lowercase()
+        }
+
+        fun webHostFromApiBaseUrl(apiBaseUrl: String): String {
+            val host = extractHost(normalizeApiBaseUrl(apiBaseUrl))
+            return if (host.equals("api.github.com", ignoreCase = true)) "github.com" else host
         }
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()

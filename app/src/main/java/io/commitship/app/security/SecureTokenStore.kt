@@ -64,20 +64,27 @@ class SecureTokenStore(context: Context) {
         cachedToken = trimmed
     }
 
+    private fun accountIdFor(login: String, host: String): String {
+        val cleanLogin = login.trim()
+        val cleanHost = host.trim().lowercase().ifBlank { "github.com" }
+        return if (cleanHost == "github.com") cleanLogin else "$cleanLogin@$cleanHost"
+    }
+
     fun saveAccountToken(login: String, rawToken: String) = synchronized(lock) {
         val cleanLogin = login.trim()
         val trimmed = rawToken.trim()
         require(cleanLogin.isNotEmpty() && trimmed.isNotEmpty()) { "Account login and token cannot be blank" }
+        val currentHost = prefs.getString(KEY_ACTIVE_HOST, "github.com") ?: "github.com"
+        val accountId = accountIdFor(cleanLogin, currentHost)
         val encoded = encryptBlob(trimmed)
         val existing = prefs.getStringSet(KEY_ACCOUNT_LOGINS, emptySet()).orEmpty().toMutableSet()
-        existing.add(cleanLogin)
-        val currentHost = prefs.getString(KEY_ACTIVE_HOST, "github.com") ?: "github.com"
+        existing.add(accountId)
         prefs.edit {
             putString(KEY_PAT_BLOB, encoded)
-            putString("$KEY_ACCOUNT_PREFIX${cleanLogin.lowercase()}", encoded)
-            putString("$KEY_ACCOUNT_HOST_PREFIX${cleanLogin.lowercase()}", currentHost)
+            putString("$KEY_ACCOUNT_PREFIX${accountId.lowercase()}", encoded)
+            putString("$KEY_ACCOUNT_HOST_PREFIX${accountId.lowercase()}", currentHost)
             putStringSet(KEY_ACCOUNT_LOGINS, existing)
-            putString(KEY_ACTIVE_ACCOUNT, cleanLogin)
+            putString(KEY_ACTIVE_ACCOUNT, accountId)
         }
         cachedToken = trimmed
     }
@@ -91,7 +98,8 @@ class SecureTokenStore(context: Context) {
         val encoded = prefs.getString("$KEY_ACCOUNT_PREFIX${cleanLogin.lowercase()}", null)
             ?: return@synchronized false
         val plain = decryptBlob(encoded) ?: return@synchronized false
-        val acctHost = prefs.getString("$KEY_ACCOUNT_HOST_PREFIX${cleanLogin.lowercase()}", "github.com") ?: "github.com"
+        val fallbackHost = cleanLogin.substringAfter('@', "github.com").ifBlank { "github.com" }
+        val acctHost = prefs.getString("$KEY_ACCOUNT_HOST_PREFIX${cleanLogin.lowercase()}", fallbackHost) ?: fallbackHost
         prefs.edit {
             putString(KEY_PAT_BLOB, encoded)
             putString(KEY_ACTIVE_ACCOUNT, cleanLogin)
@@ -172,8 +180,9 @@ class SecureTokenStore(context: Context) {
             .getOrDefault(GitHubApiClient.BASE_URL)
 
     fun listAccountHosts(): Map<String, String> = synchronized(lock) {
-        listSavedAccounts().associateWith { login ->
-            prefs.getString("$KEY_ACCOUNT_HOST_PREFIX${login.lowercase()}", "github.com") ?: "github.com"
+        listSavedAccounts().associateWith { accountId ->
+            val fallbackHost = accountId.substringAfter('@', "github.com").ifBlank { "github.com" }
+            prefs.getString("$KEY_ACCOUNT_HOST_PREFIX${accountId.lowercase()}", fallbackHost) ?: fallbackHost
         }
     }
 

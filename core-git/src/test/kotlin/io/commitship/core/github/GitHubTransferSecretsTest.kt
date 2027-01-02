@@ -121,6 +121,52 @@ class GitHubTransferSecretsTest {
         assertTrue(summary[0].sizeBytes == 128L)
     }
 
+    @Test
+    fun gitHubApiClient_webHostFromApiBaseUrlMapsCloudAndGhes() {
+        assertEquals("github.com", GitHubApiClient.webHostFromApiBaseUrl("https://api.github.com"))
+        assertEquals("git.corp.dev", GitHubApiClient.webHostFromApiBaseUrl("https://git.corp.dev/api/v3"))
+    }
+
+    @Test
+    fun gitWikiClient_derivesGhesWikiUrl() {
+        val ghesWiki = GitWikiClient(
+            tokenProvider = { "ghp_test" },
+            apiBaseUrlProvider = { "https://git.corp.dev/api/v3" },
+        )
+        assertEquals("git.corp.dev", ghesWiki.webHost)
+        assertEquals("https://git.corp.dev/acme/app.wiki.git", ghesWiki.wikiBaseUrl("acme", "app"))
+
+        val cloudWiki = GitWikiClient(tokenProvider = { "ghp_test" })
+        assertEquals("github.com", cloudWiki.webHost)
+        assertEquals("https://github.com/acme/app.wiki.git", cloudWiki.wikiBaseUrl("acme", "app"))
+    }
+
+    @Test
+    fun gitHubTransferClient_derivesGhesEndpointsWithoutLeakingToGithubCom() {
+        val ghesTransfer = GitHubTransferClient(
+            tokenProvider = { "ghp_test" },
+            apiBaseUrlProvider = { "https://git.corp.dev/api/v3" },
+        )
+        assertEquals(
+            "https://git.corp.dev/api/uploads/repos/acme/app/releases/42/assets?name=app.apk",
+            ghesTransfer.releaseAssetUploadUrl("acme", "app", 42L, "app.apk"),
+        )
+        assertEquals(
+            "https://git.corp.dev/api/v3/repos/acme/app/actions/jobs/99/logs",
+            ghesTransfer.jobLogsUrl("acme", "app", 99L),
+        )
+        assertEquals(
+            "https://git.corp.dev/api/v3/repos/acme/app/actions/artifacts/77/zip",
+            ghesTransfer.artifactZipUrl("acme", "app", 77L),
+        )
+
+        val cloudTransfer = GitHubTransferClient(tokenProvider = { "ghp_test" })
+        assertEquals(
+            "https://uploads.github.com/repos/acme/app/releases/42/assets?name=app.apk",
+            cloudTransfer.releaseAssetUploadUrl("acme", "app", 42L, "app.apk"),
+        )
+    }
+
     private fun hex(s: String): ByteArray =
         ByteArray(s.length / 2) { i -> s.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
 }
